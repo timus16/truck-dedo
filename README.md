@@ -1,4 +1,4 @@
-# Truck Dede
+﻿# Truck Dede
 
 WhatsApp truck/vehicle marketplace chatbot platform. **Truck Dede** lets buyers browse and
 ask about trucks, sellers submit listing requests, drivers join a transport group, and
@@ -271,6 +271,7 @@ in CI.
 | [docs/04-deployment.md](docs/04-deployment.md) | Compose/Render/Fly runbooks, env table, CI/CD |
 | [docs/05-usage-guide.md](docs/05-usage-guide.md) | Conversation scripts, admin guide, scripts |
 | [docs/06-monitoring-kpis.md](docs/06-monitoring-kpis.md) | KPI SQL, Grafana/Metabase dashboard setup |
+| [docs/CLIENT_SETUP_GUIDE.md](docs/CLIENT_SETUP_GUIDE.md) | Client account setup, credentials, env vars, local + Render deployment |
 
 ---
 
