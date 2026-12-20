@@ -362,3 +362,156 @@ SELECT setval(pg_get_serial_sequence('message_events', 'id'),
               GREATEST((SELECT MAX(id) FROM message_events), 1));
 SELECT setval(pg_get_serial_sequence('kpi_events', 'id'),
               GREATEST((SELECT MAX(id) FROM kpi_events), 1));
+
+-- -----------------------------------------------------------------------------
+-- contacts: WhatsApp CRM contacts / leads
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS contacts (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    phone_whatsapp  VARCHAR(32) UNIQUE NOT NULL,
+    name            VARCHAR(160),
+    email           VARCHAR(255),
+    company         VARCHAR(160),
+    tags            JSONB NOT NULL DEFAULT '[]',
+    owner_id        VARCHAR(80) NOT NULL DEFAULT 'sales',
+    lead_status     VARCHAR(40) NOT NULL DEFAULT 'lead'
+                    CHECK (lead_status IN ('lead', 'prospect', 'customer', 'archived')),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- -----------------------------------------------------------------------------
+-- deal_stages: CRM pipeline stages (seed: New Lead ... Lost)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS deal_stages (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name         VARCHAR(80) UNIQUE NOT NULL,
+    sort_order   INT NOT NULL DEFAULT 0,
+    color        VARCHAR(20) NOT NULL DEFAULT '#6366f1',
+    is_default   BOOLEAN NOT NULL DEFAULT false
+);
+
+-- -----------------------------------------------------------------------------
+-- deals: CRM sales opportunities linked to a contact
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS deals (
+    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    contact_id     UUID REFERENCES contacts(id),
+    title          VARCHAR(255) NOT NULL,
+    value_usd      NUMERIC(12,2) NOT NULL DEFAULT 0,
+    stage          VARCHAR(80) NOT NULL DEFAULT 'New Lead',
+    status         VARCHAR(20) NOT NULL DEFAULT 'open'
+                   CHECK (status IN ('open', 'won', 'lost')),
+    expected_close DATE,
+    owner_id       VARCHAR(80) NOT NULL DEFAULT 'sales',
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- -----------------------------------------------------------------------------
+-- tasks: CRM tasks / follow-ups linked to a contact and/or deal
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS tasks (
+    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    contact_id     UUID REFERENCES contacts(id),
+    deal_id        UUID REFERENCES deals(id),
+    type           VARCHAR(40) NOT NULL DEFAULT 'followup'
+                   CHECK (type IN ('call', 'meeting', 'whatsapp', 'followup', 'other')),
+    title          VARCHAR(255) NOT NULL,
+    description    TEXT,
+    due_at         TIMESTAMPTZ,
+    status         VARCHAR(20) NOT NULL DEFAULT 'open'
+                   CHECK (status IN ('open', 'done', 'overdue')),
+    owner_id       VARCHAR(80) NOT NULL DEFAULT 'sales',
+    attempts       INT NOT NULL DEFAULT 0,
+    last_error     TEXT,
+    created_at     TIMESTAMPTZ,
+    completed_at   TIMESTAMPTZ
+);
+
+-- -----------------------------------------------------------------------------
+-- notes: notes attached to a contact
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS notes (
+    id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    contact_id UUID NOT NULL REFERENCES contacts(id),
+    body       TEXT NOT NULL,
+    author     VARCHAR(160) NOT NULL DEFAULT 'sales',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- -----------------------------------------------------------------------------
+-- broadcasts: outbound WhatsApp broadcasts
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS broadcasts (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    message     TEXT NOT NULL,
+    sent_by     VARCHAR(160) NOT NULL DEFAULT 'sales',
+    total       INT NOT NULL DEFAULT 0,
+    sent_count  INT NOT NULL DEFAULT 0,
+    failed_count INT NOT NULL DEFAULT 0,
+    sent_at     TIMESTAMPTZ
+);
+
+-- -----------------------------------------------------------------------------
+-- broadcast_recipients: per-recipient delivery status for a broadcast
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS broadcast_recipients (
+    id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    broadcast_id       UUID NOT NULL REFERENCES broadcasts(id),
+    contact_id         UUID NOT NULL REFERENCES contacts(id),
+    status             VARCHAR(20) NOT NULL DEFAULT 'pending'
+                        CHECK (status IN ('pending', 'sent', 'failed')),
+    provider_message_id TEXT,
+    error              TEXT,
+    sent_at            TIMESTAMPTZ
+);
+
+-- =============================================================================
+-- CRM indexes
+-- =============================================================================
+CREATE INDEX IF NOT EXISTS idx_contacts_phone_whatsapp     ON contacts(phone_whatsapp);
+CREATE INDEX IF NOT EXISTS idx_deals_contact_id            ON deals(contact_id);
+CREATE INDEX IF NOT EXISTS idx_deals_stage                 ON deals(stage);
+CREATE INDEX IF NOT EXISTS idx_deals_status                ON deals(status);
+CREATE INDEX IF NOT EXISTS idx_tasks_contact_id            ON tasks(contact_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_deal_id               ON tasks(deal_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_due_at                ON tasks(due_at);
+CREATE INDEX IF NOT EXISTS idx_tasks_status                ON tasks(status);
+CREATE INDEX IF NOT EXISTS idx_notes_contact_id            ON notes(contact_id);
+CREATE INDEX IF NOT EXISTS idx_broadcast_recipients_contact_id ON broadcast_recipients(contact_id);
+
+-- =============================================================================
+-- CRM seed data (idempotent: fixed UUIDs + ON CONFLICT DO NOTHING)
+-- =============================================================================
+
+-- 6 deal stages ----------------------------------------------------------------
+INSERT INTO deal_stages (id, name, sort_order, color, is_default) VALUES
+    ('2d000000-0000-4000-8000-000000000001', 'New Lead', 1, '#6366f1', true),
+    ('2d000000-0000-4000-8000-000000000002', 'Contacted', 2, '#3b82f6', false),
+    ('2d000000-0000-4000-8000-000000000003', 'Qualified', 3, '#8b5cf6', false),
+    ('2d000000-0000-4000-8000-000000000004', 'Negotiation', 4, '#f59e0b', false),
+    ('2d000000-0000-4000-8000-000000000005', 'Won', 5, '#22c55e', false),
+    ('2d000000-0000-4000-8000-000000000006', 'Lost', 6, '#ef4444', false)
+ON CONFLICT (id) DO NOTHING;
+
+-- 3 sample contacts ------------------------------------------------------------
+INSERT INTO contacts (id, phone_whatsapp, name, email, company, tags, owner_id, lead_status) VALUES
+    ('1c000000-0000-4000-8000-000000000001', '+15550100401', 'Amina Diallo', 'amina@example.com', 'Dakar Logistics', '["prospect", "fleet"]', 'sales', 'prospect'),
+    ('1c000000-0000-4000-8000-000000000002', '+15550100402', 'Carlos Mendez', 'carlos@example.com', 'Andes Hauling', '["lead"]', 'sales', 'lead'),
+    ('1c000000-0000-4000-8000-000000000003', '+15550100403', 'Wei Chen', 'wei@example.com', 'Pearl River Freight', '["customer"]', 'sales', 'customer')
+ON CONFLICT (id) DO NOTHING;
+
+-- 3 sample deals ---------------------------------------------------------------
+INSERT INTO deals (id, contact_id, title, value_usd, stage, status, expected_close, owner_id) VALUES
+    ('3e000000-0000-4000-8000-000000000001', '1c000000-0000-4000-8000-000000000001', 'Dakar fleet renewal', 420000.00, 'Negotiation', 'open', '2027-01-31', 'sales'),
+    ('3e000000-0000-4000-8000-000000000002', '1c000000-0000-4000-8000-000000000002', 'Andes single unit', 85000.00, 'Contacted', 'open', '2027-02-15', 'sales'),
+    ('3e000000-0000-4000-8000-000000000003', '1c000000-0000-4000-8000-000000000003', 'Pearl River annual contract', 310000.00, 'Won', 'won', '2026-11-30', 'sales')
+ON CONFLICT (id) DO NOTHING;
+
+-- 3 sample tasks ---------------------------------------------------------------
+INSERT INTO tasks (id, contact_id, deal_id, type, title, description, due_at, status, owner_id, attempts) VALUES
+    ('4f000000-0000-4000-8000-000000000001', '1c000000-0000-4000-8000-000000000001', '3e000000-0000-4000-8000-000000000001', 'call', 'Follow up on fleet quote', 'Send revised pricing for 10 units', now() + interval '3 days', 'open', 'sales', 0),
+    ('4f000000-0000-4000-8000-000000000002', '1c000000-0000-4000-8000-000000000002', '3e000000-0000-4000-8000-000000000002', 'whatsapp', 'Confirm test drive', 'Share available slots for Actros demo', now() + interval '1 day', 'open', 'sales', 0),
+    ('4f000000-0000-4000-8000-000000000003', '1c000000-0000-4000-8000-000000000003', NULL, 'meeting', 'Annual contract review', 'Q1 2027 renewal discussion', now() - interval '2 days', 'done', 'sales', 0)
+ON CONFLICT (id) DO NOTHING;

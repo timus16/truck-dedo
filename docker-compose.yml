@@ -29,6 +29,8 @@ volumes:
   faiss-data:
   # Metabase application database (users, saved questions, dashboards).
   metabase-data:
+  # Studio user uploads (local backend persists under /app/data/uploads).
+  studio-uploads:
 
 services:
   # ---------------------------------------------------------------------------
@@ -341,6 +343,44 @@ services:
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on:
       - prometheus
+    networks:
+      - backend
+
+
+  # ---------------------------------------------------------------------------
+  # studio - operator dashboard: listings uploads, AI sales pitches,
+  # WhatsApp/social publishing, SSE live feed (host port 8005).
+  # ---------------------------------------------------------------------------
+  studio:
+    build:
+      context: .
+      dockerfile: studio/Dockerfile
+    container_name: truckdedo-studio
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://truckdedo:truckdedo@postgres:5432/truckdedo}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+      UPLOAD_DIR: ${UPLOAD_DIR:-/app/data/uploads}
+      LLM_SERVICE_URL: ${LLM_SERVICE_URL:-http://llm-service:8000}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_GRAPH_VERSION: ${WHATSAPP_GRAPH_VERSION:-v21.0}
+      META_ACCESS_TOKEN: ${META_ACCESS_TOKEN:-}
+      META_API_VERSION: ${META_API_VERSION:-v21.0}
+      META_PAGE_ID: ${META_PAGE_ID:-}
+      META_IG_USER_ID: ${META_IG_USER_ID:-}
+      STUDIO_BASE_URL: ${STUDIO_BASE_URL:-http://localhost:8005}
+      POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
+    ports:
+      - "8005:8005"
+    volumes:
+      - studio-uploads:/app/data/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      llm-service:
+        condition: service_started
     networks:
       - backend
 

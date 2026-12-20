@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Truck Dede - CRM</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,sans-serif}</style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+<nav class="bg-indigo-900 text-white px-6 py-4">
+  <div class="max-w-7xl mx-auto flex justify-between items-center">
+    <div class="font-bold text-xl tracking-tight">Truck Dede CRM</div>
+    <div class="flex items-center gap-4 text-sm text-indigo-200">
+      <a href="/dashboard" class="hover:text-white">&larr; Back to dashboard</a>
+      <span>Operator dashboard &bull; :8005</span>
+    </div>
+  </div>
+</nav>
+
+<div class="max-w-7xl mx-auto px-6 py-6 space-y-6">
+  <div class="bg-white p-6 rounded-lg shadow border mb-4">
+    <h2 class="text-lg font-semibold mb-4">Deal Pipeline (Kanban)</h2>
+    <div id="kanban" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4"></div>
+  </div>
+
+  <div class="bg-white p-6 rounded-lg shadow border mb-4">
+    <div class="flex justify-between items-center mb-4">
+      <h2 class="text-lg font-semibold">Contacts</h2>
+      <input id="contactSearch" type="text" placeholder="Search contacts..." class="p-2 border rounded w-64">
+    </div>
+    <table class="w-full text-sm border-collapse">
+      <thead>
+        <tr class="text-left border-b bg-gray-50">
+          <th class="p-2">Name</th><th class="p-2">Phone</th><th class="p-2">Company</th>
+          <th class="p-2">Tags</th><th class="p-2">Lead status</th><th class="p-2">Owner</th>
+        </tr>
+      </thead>
+      <tbody id="contactsTable"></tbody>
+    </table>
+  </div>
+
+  <div class="bg-white p-6 rounded-lg shadow border mb-4">
+    <h2 class="text-lg font-semibold mb-4">Open Tasks</h2>
+    <ul id="tasksList" class="space-y-2"></ul>
+  </div>
+
+  <div class="bg-white p-6 rounded-lg shadow border">
+    <h2 class="text-lg font-semibold mb-4">Broadcast composer</h2>
+    <form id="broadcastForm" class="space-y-3">
+      <div>
+        <label class="block text-sm font-medium mb-1">Message</label>
+        <textarea id="broadcastMessage" rows="4" class="w-full p-2 border rounded" placeholder="Type your broadcast message..."></textarea>
+      </div>
+      <div class="flex items-center gap-3">
+        <input type="checkbox" id="sendAll" checked class="rounded">
+        <label for="sendAll" class="text-sm">Send to all contacts</label>
+      </div>
+      <div class="flex items-center gap-3">
+        <label class="text-sm">Tag (optional)</label>
+        <input id="broadcastTag" type="text" placeholder="e.g. vip-lead" class="p-2 border rounded w-64">
+      </div>
+      <button type="submit" class="py-2 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded">Send broadcast</button>
+    </form>
+    <div id="broadcastResult" class="mt-4 hidden"></div>
+  </div>
+</div>
+
+<script>
+const BASE = "";
+function $(id){ return document.getElementById(id); }
+async function fetchJSON(path, opts={}){
+  const res = await fetch(BASE + path, opts);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+function escapeHtml(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[c])); }
+
+async function loadKanban(){
+  const data = await fetchJSON("/crm/deals/pipeline");
+  const el = $("kanban"); el.innerHTML = "";
+  for (const column of data){
+    const col = document.createElement("div");
+    col.className = "border rounded-lg p-3 flex flex-col h-full";
+    col.innerHTML = `
+      <div class="flex justify-between items-center mb-3">
+        <span class="font-semibold">${escapeHtml(column.stage.name)}</span>
+        <span class="text-xs px-2 py-0.5 rounded-full" style="background:${escapeHtml(column.stage.color)};color:#fff">${column.deals.length}</span>
+      </div>
+      <div class="flex-1 space-y-2 overflow-y-auto max-h-[400px]" id="col-${column.stage.id}"></div>
+    `;
+    el.appendChild(col);
+    const dealEl = col.querySelector("#col-"+column.stage.id);
+    for (const d of column.deals){
+      const card = document.createElement("div");
+      card.className = "bg-white p-3 rounded border shadow-sm text-sm mb-2";
+      card.innerHTML = `
+        <div class="font-bold">${escapeHtml(d.title)}</div>
+        <div class="text-xs text-gray-600 mb-1">\$${Number(d.value_usd||0).toLocaleString()} &bull; ${escapeHtml(d.owner||"sales")}</div>
+        <div class="text-xs text-gray-500">${escapeHtml(d.contact||"")}</div>
+        <span class="text-xs mt-2 block bg-gray-100 px-2 py-0.5 rounded">${escapeHtml(d.stage)}</span>
+      `;
+      dealEl.appendChild(card);
+    }
+  }
+}
+
+async function loadContacts(){
+  const q = $("contactSearch").value;
+  const contacts = await fetchJSON(`/crm/contacts?q=${encodeURIComponent(q)}&limit=100`);
+  const tbody = $("contactsTable"); tbody.innerHTML = "";
+  for (const c of contacts){
+    const tr = document.createElement("tr");
+    tr.className = "border-b";
+    tr.innerHTML = `
+      <td class="p-2">${escapeHtml(c.name||"")}</td>
+      <td class="p-2">${escapeHtml(c.phone_whatsapp||"")}</td>
+      <td class="p-2">${escapeHtml(c.company||"")}</td>
+      <td class="p-2 text-xs">${(c.tags||[]).map(t=>escapeHtml(t)).join(", ")}</td>
+      <td class="p-2">${escapeHtml(c.lead_status||"")}</td>
+      <td class="p-2">${escapeHtml(c.owner_id||"")}</td>
+    `;
+    tbody.appendChild(tr);
+  }
+}
+$("contactSearch").oninput = loadContacts;
+
+async function loadTasks(){
+  const tasks = await fetchJSON("/crm/tasks?status=open&limit=100");
+  const el = $("tasksList"); el.innerHTML = "";
+  for (const t of tasks){
+    const li = document.createElement("li");
+    li.className = "flex items-center gap-3 p-2 border rounded bg-gray-50";
+    const due = t.due_at ? new Date(t.due_at).toLocaleString() : "-";
+    li.innerHTML = `
+      <input type="checkbox" ${t.status==="done"?"checked":""} class="rounded" data-id="${t.id}">
+      <div class="flex-1">
+        <div class="${t.status==="done"?"line-through text-gray-400":"font-medium"}">${escapeHtml(t.title)}</div>
+        <div class="text-xs text-gray-500">${escapeHtml(t.type)} &bull; due ${escapeHtml(due)} &bull; ${escapeHtml(t.owner_id||"sales")}</div>
+      </div>
+    `;
+    el.appendChild(li);
+    li.querySelector("input").onchange = async ()=>{
+      const cb = li.querySelector("input");
+      await fetchJSON(`/crm/tasks/${t.id}`, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify({status: cb.checked?"done":"open"})});
+      loadTasks();
+    };
+  }
+}
+
+$("broadcastForm").onsubmit = async (e)=>{
+  e.preventDefault();
+  const sendAll = $("sendAll").checked;
+  const tag = $("broadcastTag").value.trim();
+  const body = {
+    message: $("broadcastMessage").value,
+    contact_ids: sendAll ? [] : null,
+    tag: tag || null,
+  };
+  if (!sendAll && !tag){ alert("Either check 'Send to all contacts' or enter a tag."); return; }
+  try {
+    const result = await fetchJSON("/crm/broadcast", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+    const res = $("broadcastResult"); res.classList.remove("hidden");
+    res.innerHTML = `
+      <table class="w-full text-sm border-collapse border border-gray-200">
+        <thead><tr class="bg-gray-50"><th class="p-2 border">Broadcast</th><th class="p-2 border">Total</th><th class="p-2 border">Sent</th><th class="p-2 border">Failed</th></tr></thead>
+        <tbody><tr class="border-b">
+          <td class="p-2">#${result.broadcast_id}</td>
+          <td class="p-2">${result.total}</td>
+          <td class="p-2 text-green-600">${result.sent}</td>
+          <td class="p-2 text-red-600">${result.failed}</td>
+        </tr></tbody>
+      </table>
+      <div class="mt-2 text-xs text-gray-500">${result.recipients.length} recipient(s) queued (status pending). Actual sending is handled by the publisher.</div>
+    `;
+  } catch(err){ alert("Broadcast failed: "+err); }
+};
+
+loadKanban(); loadContacts(); loadTasks();
+</script>
+</body>
+</html>

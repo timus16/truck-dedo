@@ -78,6 +78,7 @@ straight through the shared `WhatsAppClient`; every service exposes `/health` + 
 | prometheus | 9090 | Scrapes `/metrics` of the five FastAPI services (`monitoring/prometheus.yml`) | `prom/prometheus` |
 | grafana | 3001 | Pre-provisioned `truckdede-kpis` dashboard | `grafana/grafana` |
 | vllm (gpu profile) | 8080->8000 | Optional GPU-hosted OpenAI-compatible LLM server | `llm-service/Dockerfile.vllm` |
+| studio | 8005 | Operator dashboard: listings uploads, AI sales pitches, WhatsApp/social publishing, SSE live feed, AI reply drafting | `studio/Dockerfile` |
 
 ---
 
@@ -107,6 +108,7 @@ make ingest                 # docker compose exec rag-service python -m rag.inge
 | mcp-server | http://localhost:8002 |
 | llm-service | http://localhost:8000 |
 | rag-service | http://localhost:8004 |
+| studio | http://localhost:8005 |
 | postgres | localhost:5432 |
 | metabase | http://localhost:3000 |
 | prometheus | http://localhost:9090 |
@@ -138,6 +140,45 @@ curl -X POST http://localhost:8004/ask \
 # gateway webhook verification (Meta's handshake; expects the challenge echoed back)
 curl "http://localhost:8003/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=$WHATSAPP_VERIFY_TOKEN&hub.challenge=test123"
 ```
+
+## Studio dashboard
+
+The **studio** service (port 8005) is the operator dashboard for the sales floor. From `http://localhost:8005/dashboard` an operator can:
+
+1. **Upload listings** - vehicle images + price/details via `POST /listings` (photos stored via the local or R2 storage backend).
+2. **Generate pitches** - per-channel AI sales pitches (WhatsApp, Facebook, Instagram, generic) via `POST /pitches/generate`, calling the existing llm-service (NVIDIA NIM default, stub fallback).
+3. **Publish** - real WhatsApp sends via the Cloud API; Facebook/Instagram auto-publish only when `META_ACCESS_TOKEN` + `META_PAGE_ID`/`META_IG_USER_ID` are configured, otherwise copy-only drafts.
+4. **Live feed** - an SSE ops feed (`GET /stream`) shows pitches, distributions and publishes as they happen.
+5. **WhatsApp conversations** - list conversations, draft an AI reply (`POST /conversations/{phone}/draft`) and send it (`POST /conversations/{phone}/send`).
+
+## CRM (WhatsApp customer relationship management)
+
+The CRM is part of the studio dashboard at `http://localhost:8005/crm` and covers contacts, deals, pipeline, tasks, notes, and broadcasts:
+
+- **Kanban / pipeline** - `GET /crm/pipeline` returns deal stages grouped with deals, sorted by `sort_order` (New Lead -> ... -> Lost).
+- **Contacts** - `POST/GET/PUT/DELETE /crm/contacts`, search (`q`), tag filter, lead status, owner. `GET /crm/contacts/{id}/activity` merges messages, tasks, and notes into one feed.
+- **Deals** - `POST/GET/PUT /crm/deals` with stage/status/owner filters; `PUT` on a stage change updates `updated_at`.
+- **Tasks** - `POST/GET/PUT /crm/tasks` with status/owner/overdue filters; completing a task sets `completed_at`.
+- **Notes** - `POST/GET /crm/notes/{contact_id}`, newest first.
+- **Broadcast** - `POST /crm/broadcast` sends to all contacts or to contacts matching a `tag`; `GET /crm/broadcast/{id}/recipients` lists per-recipient status. WhatsApp sends are real when `WHATSAPP_TOKEN` is set, dry-run (logged only) without it.
+
+CRM phases summary:
+1. Contacts - create, list, search, tag, update, delete.
+2. Deals + pipeline - opportunities linked to contacts, stage kanban.
+3. Tasks - follow-ups with due dates, completion, overdue filtering.
+4. Notes + activity - per-contact notes and a unified activity feed.
+5. Broadcast + automation - tag-based broadcasts, due-task reminders (`crm_due_tasks`, every 15 min), stale-deal follow-up tasks (`crm_stale_deals`, daily at 09:00).
+
+CRM env vars (set in `.env` / Render secrets):
+- `CRM_DEFAULT_OWNER` (default `sales`) - owner for new CRM records.
+- `CRM_STALE_DEAL_DAYS` (default `7`) - days of inactivity before a deal is stale.
+- `META_ACCESS_TOKEN` / `META_PAGE_ID` / `META_IG_USER_ID` - optional Meta credentials for studio Facebook/Instagram auto-publish (draft-only without).
+
+Broadcast behavior: with `WHATSAPP_TOKEN` set, sends go through the WhatsApp Cloud API; without it, `WhatsAppClient` runs in dry-run (messages logged, no network, no cost).
+
+Scheduler tasks: `crm_due_tasks` (every 15 min, reminders for open due tasks; `attempts>=3` flips to `overdue`) and `crm_stale_deals` (daily 09:00, creates a follow-up task for open deals untouched beyond `CRM_STALE_DEAL_DAYS`).
+
+CRM runs in the studio container on port 8005 - no extra port.
 
 Rasa conversations can be exercised directly without WhatsApp:
 
@@ -183,7 +224,7 @@ Troubleshooting:
 make test
 # equivalent:
 pytest shared/tests image-service/tests mcp-server/tests llm-service/tests \
-  rag/tests scheduler/tests rasa/tests tests -q
+  rag/tests scheduler/tests rasa/tests tests studio/tests -q
 ```
 
 152 tests pass (+2 skipped by design: heavy-ML tests self-skip when torch/faiss/haystack/
@@ -255,6 +296,10 @@ Template: [.env.example](.env.example).
 | `POSTHOG_API_KEY`, `POSTHOG_HOST` | no | Empty key = analytics no-op |
 | `RENDER_DEPLOY_HOOK_URL`, `FLY_API_TOKEN` | CI only | Deploy hooks / Fly token |
 | `GRAFANA_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD` | no | Local Grafana login (dev default admin/admin) |
+| `CRM_DEFAULT_OWNER` | no | default `sales` |
+| `CRM_STALE_DEAL_DAYS` | no | default `7` |
+| `META_ACCESS_TOKEN` | no | Meta token for studio Facebook/Instagram auto-publish; draft-only without |
+| `META_PAGE_ID` / `META_IG_USER_ID` | no | Meta page / Instagram user id for studio social auto-publish |
 
 ---
 

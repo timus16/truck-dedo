@@ -252,3 +252,51 @@ services:
         value: https://truck-dede-rag-service.onrender.com
       - key: LOG_LEVEL
         value: INFO
+
+  # -------------------------------------------------------------------------
+  # studio - operator dashboard. Publishes at host port 8005 in compose;
+  # on Render it gets its own public URL. Disk is ephemeral on the free plan,
+  # so STORAGE_BACKEND=local means uploads are lost on redeploy (use R2 for
+  # persistence).
+  # -------------------------------------------------------------------------
+  - type: web
+    name: truck-dede-studio
+    runtime: docker
+    dockerfilePath: ./studio/Dockerfile
+    dockerContext: .
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    envVars:
+      - key: SECRET_KEY
+        sync: false
+      - key: POSTHOG_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: truck-dede-db
+          property: connectionString
+      - key: LLM_SERVICE_URL
+        value: https://truck-dede-llm-service.onrender.com
+      - key: STORAGE_BACKEND
+        value: local
+      - key: UPLOAD_DIR
+        value: /app/data/uploads
+      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_GRAPH_VERSION
+        value: v21.0
+      - key: META_ACCESS_TOKEN
+        sync: false
+      - key: META_API_VERSION
+        value: v21.0
+      - key: META_PAGE_ID
+        sync: false
+      - key: META_IG_USER_ID
+        sync: false
+      - key: STUDIO_BASE_URL
+        value: https://truck-dede-studio.onrender.com
+      - key: LOG_LEVEL
+        value: INFO

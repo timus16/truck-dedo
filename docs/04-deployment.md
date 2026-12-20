@@ -40,6 +40,7 @@ Notes:
   `EMBEDDINGS_API_KEY` is set, else keyword mode (no index/torch needed).
 - Verify: `curl http://localhost:8003/health`, `http://localhost:5005/`, `http://localhost:8001/health`,
   `http://localhost:8002/health`, `http://localhost:8000/health`, `http://localhost:8004/health`.
+  `http://localhost:8005/health` (studio).
 
 ---
 
@@ -150,11 +151,34 @@ Fly = predictable small bill, no spin-down for machines, simpler worker story.
 | `INGEST_TOKEN` | yes (if RAG ingest exposed) | yes | guards re-ingest endpoint |
 | `POSTHOG_API_KEY` | no | yes | PostHog Cloud key (unset = no-op) |
 | `POSTHOG_HOST` | no | no | default `https://us.i.posthog.com` |
+| `STORAGE_BACKEND` | no | no | Studio storage backend: `local` (default) or `r2` |
+| `UPLOAD_DIR` | no | no | Studio upload directory, default `/app/data/uploads` |
+| `R2_ENDPOINT_URL` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET_NAME` / `R2_PUBLIC_BASE_URL` | no | no | R2/S3-compatible object storage for studio uploads (optional; local backend used when unset) |
+| `META_ACCESS_TOKEN` | no | yes | Meta access token for studio Facebook/Instagram auto-publish |
+| `META_API_VERSION` | no | no | default `v21.0` |
+| `META_PAGE_ID` / `META_IG_USER_ID` | no | no | Meta page / Instagram user id for studio social auto-publish |
+| `STUDIO_BASE_URL` | no | no | Studio public URL, default `http://localhost:8005` |
+| `CRM_DEFAULT_OWNER` | no | no | Default owner for new CRM records, default `sales` |
+| `CRM_STALE_DEAL_DAYS` | no | no | Days of inactivity before a deal is considered stale, default `7` |
 | `RENDER_DEPLOY_HOOK_URL` | CI only | yes | GitHub Actions deploy hook |
 | `FLY_API_TOKEN` | CI only (Fly alt) | yes | GitHub Actions Fly deploy token |
 
 ---
 
+## 3.5 Studio on Render
+
+The `studio` web service is declared in `render.yaml`. On the Render free tier the
+instance disk is ephemeral, so studio uploads are lost on redeploy when
+`STORAGE_BACKEND=local` (the default). For persistent uploads either use
+`STORAGE_BACKEND=r2` with `R2_*` credentials, or accept that uploads live only
+until the next redeploy. Verify at `https://<studio-host>/health` and
+`https://<studio-host>/dashboard`.
+
+## 3.6 CRM on Render
+
+The CRM runs inside the `studio` container (port 8005 in compose; its public URL on Render). No extra port is required. The scheduler tasks `crm_due_tasks` (every 15 min) and `crm_stale_deals` (daily 09:00) run on the scheduler worker/beat, which is **not** free on Render - run worker+beat on another host or locally against the Render Postgres (section 2.3).
+
+CRM env vars (`CRM_DEFAULT_OWNER`, `CRM_STALE_DEAL_DAYS`) are listed in the table in section 3. `META_ACCESS_TOKEN` + `META_PAGE_ID`/`META_IG_USER_ID` are optional for studio Facebook/Instagram auto-publish (draft-only without). `WHATSAPP_TOKEN` is optional: empty = dry-run (messages logged, not sent); set the four `WHATSAPP_*` vars for real WhatsApp sending (broadcasts and due-task reminders).
 ## 4. GitHub Setup + CI/CD
 
 ```powershell

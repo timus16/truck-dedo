@@ -114,10 +114,16 @@ flowchart TB
 | metabase | 3000 | Metabase | KPI dashboards over PostgreSQL | official image |
 | prometheus / grafana | 9090 / 3001 | Prometheus, Grafana | Metrics scrape + `truckdede-kpis` dashboard | official images |
 | vllm | 8000 (internal, gpu profile only) | vLLM | Serves `nvidia/Nemotron-4-3B-Instruct` 4-bit; only under compose `gpu` profile | `llm-service/Dockerfile.vllm` |
+| studio | 8005 | FastAPI | Operator dashboard: listings uploads, per-channel AI sales pitches, WhatsApp/social publishing (draft-only without Meta credentials), SSE live ops feed | `studio/Dockerfile` |
 
 Service directories and Dockerfiles live at the repo root (`rasa/`, `image-service/`,
 `mcp-server/`, `llm-service/`, `rag/`, `scheduler/`) and are referenced by
 `docker-compose.yml` and `render.yaml` with those exact paths.
+
+The **studio** service exposes a live SSE ops feed at `GET /stream`: an in-memory
+pub/sub bus pushes `{"type", "payload"}` events for every new pitch, distribution
+and publish, with a heartbeat comment every 25 seconds so operators can watch
+listings move from upload to pitch to publish in real time from the dashboard.
 
 ---
 ## 4. Key Sequence Flows

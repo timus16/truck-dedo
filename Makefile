@@ -34,7 +34,7 @@ docker compose logs -f --tail=100
 ## Run the test suite (torch/faiss/haystack/rasa tests auto-skip when deps absent)
 test:
 	
-pytest shared/tests image-service/tests mcp-server/tests llm-service/tests rag/tests scheduler/tests rasa/tests tests -q
+pytest shared/tests image-service/tests mcp-server/tests llm-service/tests rag/tests scheduler/tests rasa/tests tests studio/tests -q
 
 ## Lint with ruff
 lint:

@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Truck Dede Studio</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,sans-serif}</style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+<nav class="bg-indigo-900 text-white px-6 py-4">
+  <div class="max-w-7xl mx-auto flex justify-between items-center">
+    <div class="font-bold text-xl tracking-tight">Truck Dede Studio</div>
+    <div class="flex items-center gap-4 text-sm text-indigo-200">
+      <a href="/crm" class="hover:text-white">CRM</a> <span class="text-indigo-400" style="font-size:1.1em">&#8226;</span> 
+      <span>Operator dashboard &bull; :8005</span>
+    </div>
+  </div>
+</nav>
+
+<div class="max-w-7xl mx-auto px-6 py-6 space-y-6">
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div class="lg:col-span-8 space-y-4">
+      <h2 class="text-lg font-semibold">Listings</h2>
+      <div id="listings" class="grid gap-4"></div>
+    </div>
+    <div class="lg:col-span-4 space-y-4">
+      <div class="bg-white p-4 rounded-lg shadow border">
+        <h3 class="text-sm font-semibold mb-3 text-indigo-900">Live ops feed</h3>
+        <div id="feed" class="h-96 overflow-y-auto p-2 bg-gray-100 rounded text-xs font-mono space-y-1 border border-gray-200"></div>
+      </div>
+      <div class="bg-white p-4 rounded-lg shadow border">
+        <h3 class="text-sm font-semibold mb-3 text-indigo-900">Publish all pending pitches</h3>
+        <button id="publishAll" class="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded">Publish all pending</button>
+        <p id="publishAllMsg" class="text-xs text-gray-500 mt-2"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="bg-white p-6 rounded-lg shadow border">
+    <h2 class="text-lg font-semibold mb-4">Conversations &amp; AI reply drafting</h2>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div>
+        <label class="block text-sm font-medium mb-2">Conversation</label>
+        <select id="conversationSelect" class="w-full p-2 border rounded bg-white"></select>
+        <div id="conversationEmpty" class="text-sm text-gray-500 mt-2 hidden">No conversations yet.</div>
+        <div id="messages" class="mt-4 max-h-60 overflow-y-auto p-3 bg-gray-50 rounded border space-y-2 text-sm"></div>
+      </div>
+      <div class="space-y-4">
+        <div><button id="draftBtn" class="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded disabled:opacity-50 disabled:cursor-not-allowed">Draft AI reply</button></div>
+        <div id="draftArea" class="hidden space-y-3">
+          <label class="block text-sm font-medium">Draft</label>
+          <textarea id="draftText" rows="4" class="w-full p-2 border rounded bg-white"></textarea>
+          <label class="block text-sm font-medium mt-2">Send text</label>
+          <textarea id="sendText" rows="3" class="w-full p-2 border rounded bg-white" placeholder="Edit then send..."></textarea>
+          <button id="sendBtn" class="w-full py-2 bg-green-600 hover:bg-green-700 text-white rounded">Send via WhatsApp</button>
+          <p id="sendMsg" class="text-xs text-green-600 mt-1 hidden"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+const BASE = "";
+let listings = [];
+let pitches = [];
+function $(id){ return document.getElementById(id); }
+async function fetchJSON(path, opts={}){
+  const res = await fetch(BASE + path, opts);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+function escapeHtml(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[c])); }
+async function loadListings(){
+  listings = await fetchJSON("/listings?limit=50");
+  const el = $("listings"); el.innerHTML = "";
+  for (const v of listings){
+    const photosHtml = (v.photos||[]).map(p => `<img src="${escapeHtml(p.url)}" class="h-16 w-24 object-cover rounded mr-1 mb-1" alt="">`).join("");
+    const card = document.createElement("div");
+    card.className = "bg-white p-4 rounded-lg shadow border";
+    card.innerHTML = `
+      <div class="flex justify-between items-start mb-2">
+        <div class="font-bold text-indigo-900">${escapeHtml(v.make)} ${escapeHtml(v.model)} ${v.year}</div>
+        <span class="text-xs px-2 py-1 rounded bg-gray-100 text-gray-700">${escapeHtml(v.status)}</span>
+      </div>
+      <div class="text-right text-sm font-semibold text-indigo-700 mb-2">\$${Number(v.price_usd).toLocaleString()}</div>
+      <div class="mb-3">${photosHtml}</div>
+      <div class="text-xs text-gray-600 mb-3">${escapeHtml(v.location || "")}</div>
+      <button class="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded mb-2 generate" data-id="${v.id}">Generate pitches</button>
+      <button class="w-full py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded publish-listing" data-id="${v.id}">Publish pending pitches</button>
+      <div class="msg mt-2 text-xs text-green-600 hidden" id="msg-${v.id}"></div>
+    `;
+    el.appendChild(card);
+    card.querySelector(".generate").onclick = async () => {
+      const btn = card.querySelector(".generate");
+      btn.disabled = true; btn.textContent = "Generating...";
+      try {
+        pitches = await fetchJSON("/pitches/generate", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ vehicle_id: v.id, channels: ["whatsapp","facebook","instagram","generic"] }) });
+        $("msg-"+v.id).textContent = `Generated ${pitches.length} pitch(es).`;
+        $("msg-"+v.id).classList.remove("hidden");
+        loadPitches();
+      } catch(e){ alert("Generate failed: "+e); }
+      finally { btn.disabled = false; btn.textContent = "Generate pitches"; }
+    };
+    card.querySelector(".publish-listing").onclick = async () => {
+      const btn = card.querySelector(".publish-listing");
+      btn.disabled = true; btn.textContent = "Publishing...";
+      try {
+        const myPitches = pitches.filter(p => p.vehicle && p.vehicle.id === v.id && p.status === "draft");
+        for (const p of myPitches){ await fetchJSON(`/publish/${p.id}`, { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({}) }); }
+        $("msg-"+v.id).textContent = `Published ${myPitches.length} pitch(es).`;
+        $("msg-"+v.id).classList.remove("hidden");
+        loadDistributions();
+      } catch(e){ alert("Publish failed: "+e); }
+      finally { btn.disabled = false; btn.textContent = "Publish pending pitches"; }
+    };
+  }
+}
+async function loadPitches(){ pitches = await fetchJSON("/pitches"); loadDistributions(); }
+async function loadDistributions(){ window._dists = await fetchJSON("/distributions"); }
+function addFeed(event){
+  const feed = $("feed");
+  const div = document.createElement("div");
+  div.className = "p-2 rounded bg-white border border-gray-200 mb-1";
+  const ts = new Date().toLocaleTimeString();
+  div.innerHTML = `<div class="text-xs text-gray-500">${ts}</div><div class="text-sm">${JSON.stringify(event)}</div>`;
+  feed.prepend(div);
+  while (feed.children.length > 60) feed.lastElementChild.remove();
+}
+$("publishAll").onclick = async ()=>{
+  const btn = $("publishAll"); btn.disabled = true;
+  try {
+    const pendings = pitches.filter(p => p.status === "draft"); let n=0;
+    for (const p of pendings){ await fetchJSON(`/publish/${p.id}`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({})}); n++; }
+    $("publishAllMsg").textContent = `Published ${n} pitch(es).`; loadDistributions();
+  } catch(e){ alert("Publish all failed: "+e); }
+  finally { btn.disabled = false; }
+};
+let activePhone = null;
+async function loadConversations(){
+  try {
+    const convs = await fetchJSON("/conversations");
+    const sel = $("conversationSelect"); sel.innerHTML = '<option value="">select a conversation</option>';
+    for (const c of convs){ const o = document.createElement("option"); o.value = c.phone_whatsapp; o.textContent = `${c.phone_whatsapp} ${c.latestText ? "- "+escapeHtml(c.latestText).slice(0,40) : ""}`; sel.appendChild(o); }
+    $("conversationEmpty").classList.toggle("hidden", convs.length > 0);
+  } catch(e){}
+}
+$("conversationSelect").onchange = async (e)=>{
+  activePhone = e.target.value || null; $("draftArea").classList.add("hidden");
+  if (!activePhone){ $("messages").innerHTML = ""; return; }
+  const msgs = await fetchJSON(`/conversations/${encodeURIComponent(activePhone)}`);
+  const mEl = $("messages"); mEl.innerHTML = "";
+  for (const m of (msgs||[]).slice().reverse()){
+    const div = document.createElement("div");
+    div.className = `p-2 rounded ${m.direction==="out" ? "bg-indigo-100 text-indigo-900 ml-auto" : "bg-gray-200 text-gray-900"}`;
+    div.textContent = `${m.direction === "out" ? "You: " : "Customer: "}${escapeHtml(m.text || "")}`;
+    mEl.appendChild(div);
+  }
+  mEl.scrollTop = mEl.scrollHeight;
+};
+$("draftBtn").onclick = async ()=>{
+  if (!activePhone) return;
+  $("draftBtn").disabled = true;
+  try {
+    const { draft } = await fetchJSON(`/conversations/${encodeURIComponent(activePhone)}/draft`, {method:"POST", body:"{}"});
+    $("draftText").value = draft; $("sendText").value = draft; $("draftArea").classList.remove("hidden");
+  } catch(e){ alert("Draft failed: "+e); }
+  finally { $("draftBtn").disabled = false; }
+};
+$("sendBtn").onclick = async ()=>{
+  const text = $("sendText").value.trim(); if (!text || !activePhone) return;
+  try {
+    await fetchJSON(`/conversations/${encodeURIComponent(activePhone)}/send`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({text})});
+    $("sendMsg").classList.remove("hidden"); loadConversations();
+  } catch(e){ alert("Send failed: "+e); }
+};
+const es = new EventSource("/stream");
+es.onmessage = (ev)=>{ try { addFeed(JSON.parse(ev.data)); } catch(e){ addFeed({raw: ev.data}); } };
+es.onerror = ()=>{};
+loadListings(); loadConversations(); setInterval(loadConversations, 15000);
+</script>
+</body>
+</html>

@@ -45,6 +45,7 @@ jobs:
           tests
           load
           scripts
+          studio
 
   # ---------------------------------------------------------------------------
   # Test: lightweight dependency set only. Tests that require heavy ML deps
@@ -92,6 +93,7 @@ jobs:
           scheduler/tests
           rasa/tests
           tests
+          studio/tests
           -q
 
   # ---------------------------------------------------------------------------
@@ -119,6 +121,8 @@ jobs:
             dockerfile: rag/Dockerfile
           - service: scheduler
             dockerfile: scheduler/Dockerfile
+          - service: studio
+            dockerfile: studio/Dockerfile
     steps:
       - uses: actions/checkout@v4
 

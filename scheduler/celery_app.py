@@ -1,4 +1,4 @@
-"""Celery application for the Truck Dede scheduler.
+﻿"""Celery application for the Truck Dede scheduler.
 
 Broker choice
 =============
@@ -90,6 +90,14 @@ celery.conf.update(
         "daily-kpi-rollup": {
             "task": "scheduler.tasks.daily_kpi_rollup",
             "schedule": crontab(hour=6, minute=0),
+        },
+        "crm-due-tasks": {
+            "task": "scheduler.tasks.crm_due_tasks",
+            "schedule": crontab(minute="*/15"),
+        },
+        "crm-stale-deals": {
+            "task": "scheduler.tasks.crm_stale_deals",
+            "schedule": crontab(hour=9, minute=0),
         },
     },
 )

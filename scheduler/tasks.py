@@ -1,4 +1,4 @@
-"""Scheduled tasks for the Truck Dede scheduler.
+﻿"""Scheduled tasks for the Truck Dede scheduler.
 
 Tasks are registered on the Celery instance defined in scheduler.celery_app
 and are safe to call synchronously (``tasks.scan_follow_ups()`` or
@@ -10,13 +10,14 @@ so tests can monkeypatch it to point at a SQLite database.
 """
 
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
 from truckde_shared import posthog_client
 from truckde_shared.config import get_settings
 from truckde_shared.db import make_engine, session_factory
-from truckde_shared.models import FollowUp, KpiEvent
+from truckde_shared.models import Contact, Deal, FollowUp, KpiEvent, Task
 from truckde_shared.tracking import track
 from truckde_shared.whatsapp import WhatsAppClient, WhatsAppError
 
@@ -175,3 +176,115 @@ def daily_kpi_rollup() -> dict[str, int]:
         "daily_kpi_rollup for %s: %s", yesterday_start.date().isoformat(), counts
     )
     return counts
+
+@celery.task(name='scheduler.tasks.crm_due_tasks')
+def crm_due_tasks() -> dict[str, int]:
+    '''Send WhatsApp reminders for every open task due now or earlier.
+
+    Returns {'scanned', 'sent', 'failed'}. Never raises.
+    '''
+    engine = get_engine()
+    now = datetime.now(timezone.utc)
+    scanned = sent = failed = 0
+
+    settings = get_settings()
+    session = session_factory(engine)()
+    try:
+        rows = (
+            session.execute(
+                select(Task, Contact.phone_whatsapp)
+                .outerjoin(Contact, Contact.id == Task.contact_id)
+                .where(Task.status == 'open', Task.due_at <= now)
+            )
+            .all()
+        )
+        scanned = len(rows)
+
+        for task, phone in rows:
+            if not phone:
+                continue
+            client = WhatsAppClient(
+                settings.whatsapp_token,
+                settings.whatsapp_phone_number_id,
+                settings.whatsapp_graph_version,
+            )
+            try:
+                body = f'CRM reminder: {task.title}'
+                if task.description:
+                    body += f' — {task.description}'
+                client.send_text(phone, body)
+            except WhatsAppError as exc:
+                task.attempts = (task.attempts or 0) + 1
+                task.last_error = str(exc)[:500]
+                failed += 1
+                if task.attempts >= 3:
+                    task.status = 'overdue'
+                logger.warning(
+                    'crm_due_tasks failed id=%s attempts=%s error=%s',
+                    task.id,
+                    task.attempts,
+                    task.last_error,
+                )
+            else:
+                task.status = 'done'
+                task.completed_at = now
+                sent += 1
+                track(
+                    engine,
+                    'reply',
+                    phone_whatsapp=phone,
+                    metadata={'template': 'crm_due_task', 'task_id': str(task.id)},
+                )
+            session.commit()
+    finally:
+        session.close()
+
+    logger.info(
+        'crm_due_tasks done: scanned=%s sent=%s failed=%s', scanned, sent, failed
+    )
+    return {'scanned': scanned, 'sent': sent, 'failed': failed}
+
+
+@celery.task(name='scheduler.tasks.crm_stale_deals')
+def crm_stale_deals() -> int:
+    '''Create follow-up tasks for open deals not updated in N days.
+
+    Returns the number of tasks created. Never raises.
+    '''
+    engine = get_engine()
+    now = datetime.now(timezone.utc)
+    days = int(os.environ.get('CRM_STALE_DEAL_DAYS', '7'))
+    cutoff = now - timedelta(days=days)
+    created = 0
+
+    settings = get_settings()
+    session = session_factory(engine)()
+    try:
+        stale = (
+            session.execute(
+                select(Deal).where(
+                    Deal.status == 'open',
+                    Deal.stage.notin_(('Won', 'Lost')),
+                    Deal.updated_at < cutoff,
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for deal in stale:
+            session.add(
+                Task(
+                    title=f'Stale deal: {deal.title}',
+                    type='followup',
+                    due_at=now + timedelta(days=1),
+                    contact_id=deal.contact_id,
+                    owner_id=deal.owner_id,
+                )
+            )
+            created += 1
+            session.commit()
+    finally:
+        session.close()
+
+    logger.info('crm_stale_deals created=%s', created)
+    return created

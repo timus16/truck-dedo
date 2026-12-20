@@ -1,7 +1,7 @@
 """SQLAlchemy 2.0 ORM models matching db/init.sql exactly."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Optional
 
@@ -10,11 +10,13 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
     Integer,
     Numeric,
+    String,
     Text,
     Uuid,
     func,
@@ -285,6 +287,181 @@ class KpiEvent(Base):
     def __repr__(self) -> str:
         return f"<KpiEvent id={self.id} event_type={self.event_type!r}>"
 
+
+class Contact(Base):
+    __tablename__ = "contacts"
+    __table_args__ = (
+        CheckConstraint(
+            "lead_status IN ('lead', 'prospect', 'customer', 'archived')",
+            name="ck_contacts_lead_status",
+        ),
+        Index("idx_contacts_phone_whatsapp", "phone_whatsapp"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    phone_whatsapp: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    name: Mapped[str | None] = mapped_column(String(160))
+    email: Mapped[str | None] = mapped_column(String(255))
+    company: Mapped[str | None] = mapped_column(String(160))
+    tags: Mapped[list[Any]] = mapped_column(JsonType, nullable=False, default=list)
+    owner_id: Mapped[str] = mapped_column(String(80), nullable=False, default="sales")
+    lead_status: Mapped[str] = mapped_column(String(40), nullable=False, default="lead")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    def __repr__(self) -> str:
+        return f"<Contact id={self.id} phone={self.phone_whatsapp!r} lead_status={self.lead_status!r}>"
+
+
+class DealStage(Base):
+    __tablename__ = "deal_stages"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    color: Mapped[str] = mapped_column(String(20), nullable=False, default="#6366f1")
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    def __repr__(self) -> str:
+        return f"<DealStage id={self.id} name={self.name!r} sort_order={self.sort_order}>"
+
+
+class Deal(Base):
+    __tablename__ = "deals"
+    __table_args__ = (
+        CheckConstraint("status IN ('open', 'won', 'lost')", name="ck_deals_status"),
+        Index("idx_deals_contact_id", "contact_id"),
+        Index("idx_deals_stage", "stage"),
+        Index("idx_deals_status", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    contact_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("contacts.id"))
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    value_usd: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=0)
+    stage: Mapped[str] = mapped_column(String(80), nullable=False, default="New Lead")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")
+    expected_close: Mapped[date | None] = mapped_column(Date)
+    owner_id: Mapped[str] = mapped_column(String(80), nullable=False, default="sales")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    contact: Mapped[Optional["Contact"]] = relationship()
+
+    def __repr__(self) -> str:
+        return f"<Deal id={self.id} title={self.title!r} stage={self.stage!r}>"
+
+
+class Task(Base):
+    __tablename__ = "tasks"
+    __table_args__ = (
+        CheckConstraint(
+            "type IN ('call', 'meeting', 'whatsapp', 'followup', 'other')",
+            name="ck_tasks_type",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'done', 'overdue')", name="ck_tasks_status"
+        ),
+        Index("idx_tasks_contact_id", "contact_id"),
+        Index("idx_tasks_deal_id", "deal_id"),
+        Index("idx_tasks_due_at", "due_at"),
+        Index("idx_tasks_status", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    contact_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("contacts.id"))
+    deal_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("deals.id"))
+    type: Mapped[str] = mapped_column(String(40), nullable=False, default="followup")
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")
+    owner_id: Mapped[str] = mapped_column(String(80), nullable=False, default="sales")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    contact: Mapped[Optional["Contact"]] = relationship()
+    deal: Mapped[Optional["Deal"]] = relationship()
+
+    def __repr__(self) -> str:
+        return f"<Task id={self.id} title={self.title!r} status={self.status!r}>"
+
+
+class Note(Base):
+    __tablename__ = "notes"
+    __table_args__ = (Index("idx_notes_contact_id", "contact_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    contact_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("contacts.id"), nullable=False
+    )
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    author: Mapped[str] = mapped_column(String(160), nullable=False, default="sales")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    contact: Mapped["Contact"] = relationship()
+
+    def __repr__(self) -> str:
+        return f"<Note id={self.id} contact_id={self.contact_id} author={self.author!r}>"
+
+
+class Broadcast(Base):
+    __tablename__ = "broadcasts"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    sent_by: Mapped[str] = mapped_column(String(160), nullable=False, default="sales")
+    total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    sent_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    def __repr__(self) -> str:
+        return f"<Broadcast id={self.id} total={self.total} sent={self.sent_count}>"
+
+
+class BroadcastRecipient(Base):
+    __tablename__ = "broadcast_recipients"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'sent', 'failed')",
+            name="ck_broadcast_recipients_status",
+        ),
+        Index("idx_broadcast_recipients_contact_id", "contact_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    broadcast_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("broadcasts.id"), nullable=False
+    )
+    contact_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("contacts.id"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    provider_message_id: Mapped[str | None] = mapped_column(Text)
+    error: Mapped[str | None] = mapped_column(Text)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    broadcast: Mapped["Broadcast"] = relationship()
+    contact: Mapped["Contact"] = relationship()
+
+    def __repr__(self) -> str:
+        return (
+            f"<BroadcastRecipient id={self.id} broadcast_id={self.broadcast_id} "
+            f"status={self.status!r}>"
+        )
 
 def create_all(engine) -> None:
     """Create all tables registered on Base that do not yet exist."""
