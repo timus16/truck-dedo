@@ -1,0 +1,121 @@
+{
+  "name": "Truck Dede KPIs",
+  "description": "Best-effort reference export. Metabase export formats vary by version; if this does not import, rebuild the questions from metabase/README.md.",
+  "created_at": "2026-12-19T00:00:00Z",
+  "autodeploy": false,
+  "collection_id": null,
+  "dashcards": [
+    {
+      "id": "dc-daily-replies",
+      "card_id": "card-daily-replies",
+      "row": 0,
+      "col": 0,
+      "size_x": 6,
+      "size_y": 4,
+      "series": [],
+      "visualization_settings": {}
+    },
+    {
+      "id": "dc-conversion-rate",
+      "card_id": "card-conversion-rate",
+      "row": 0,
+      "col": 6,
+      "size_x": 6,
+      "size_y": 4,
+      "series": [],
+      "visualization_settings": {}
+    },
+    {
+      "id": "dc-photo-volume",
+      "card_id": "card-photo-volume",
+      "row": 4,
+      "col": 0,
+      "size_x": 6,
+      "size_y": 4,
+      "series": [],
+      "visualization_settings": {}
+    },
+    {
+      "id": "dc-seller-pipeline",
+      "card_id": "card-seller-pipeline",
+      "row": 4,
+      "col": 6,
+      "size_x": 6,
+      "size_y": 4,
+      "series": [],
+      "visualization_settings": {}
+    }
+  ],
+  "cards": [
+    {
+      "id": "card-daily-replies",
+      "name": "Daily replies",
+      "description": "Replies sent per day from kpi_events.",
+      "display": "line",
+      "visualization_settings": {
+        "graph.dimensions": ["d"],
+        "graph.metrics": ["count"]
+      },
+      "dataset_query": {
+        "type": "query",
+        "type": "native",
+        "native": {
+          "query": "SELECT date_trunc('day', created_at) AS d, count(*) FROM kpi_events WHERE event_type = 'reply' GROUP BY 1 ORDER BY 1"
+        },
+        "database": null
+      },
+      "collection_id": null
+    },
+    {
+      "id": "card-conversion-rate",
+      "name": "Seller request conversion funnel",
+      "description": "new -> contacted -> closed conversion for seller_requests.",
+      "display": "row",
+      "visualization_settings": {},
+      "dataset_query": {
+        "type": "query",
+        "type": "native",
+        "native": {
+          "query": "WITH funnel AS (SELECT count(*) FILTER (WHERE status = 'new') AS new_requests, count(*) FILTER (WHERE status = 'contacted') AS contacted, count(*) FILTER (WHERE status = 'closed') AS closed FROM seller_requests) SELECT new_requests, contacted, closed, CASE WHEN new_requests > 0 THEN round(contacted::numeric / new_requests, 4) END AS new_to_contacted, CASE WHEN contacted > 0 THEN round(closed::numeric / contacted, 4) END AS contacted_to_closed FROM funnel"
+        },
+        "database": null
+      },
+      "collection_id": null
+    },
+    {
+      "id": "card-photo-volume",
+      "name": "Photo volume per day",
+      "description": "Photos received per day from kpi_events.",
+      "display": "bar",
+      "visualization_settings": {
+        "graph.dimensions": ["d"],
+        "graph.metrics": ["count"]
+      },
+      "dataset_query": {
+        "type": "query",
+        "type": "native",
+        "native": {
+          "query": "SELECT date_trunc('day', created_at) AS d, count(*) FROM kpi_events WHERE event_type = 'photo_sent' GROUP BY 1 ORDER BY 1"
+        },
+        "database": null
+      },
+      "collection_id": null
+    },
+    {
+      "id": "card-seller-pipeline",
+      "name": "Seller pipeline status counts",
+      "description": "Count of seller_requests per status.",
+      "display": "table",
+      "visualization_settings": {},
+      "dataset_query": {
+        "type": "query",
+        "type": "native",
+        "native": {
+          "query": "SELECT status, count(*) AS requests FROM seller_requests GROUP BY status ORDER BY requests DESC"
+        },
+        "database": null
+      },
+      "collection_id": null
+    }
+  ]
+}

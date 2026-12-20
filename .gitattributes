@@ -1,0 +1,10 @@
+# Store all text files with LF in the repository.
+* text=auto
+
+# Shell scripts MUST stay LF even on Windows checkouts (bash breaks on CRLF).
+*.sh text eol=lf
+
+# Keep binary-ish artifacts out of any normalization.
+*.png binary
+*.jpg binary
+*.pdf binary

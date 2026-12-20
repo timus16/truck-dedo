@@ -1,0 +1,45 @@
+# =============================================================================
+# Truck Dede - Fly.io deployment template (ALTERNATIVE host, image-service).
+#
+# Notes:
+#   * Fly is pay-as-you-go now (no more meaningful free tier for compute);
+#     budget for ~USD/month per running machine.
+#   * Run ONE Fly app per service (each app = one process group). Copy this
+#     file per service and adjust app name, internal_port and dockerfile.
+#   * Deploy from the repo root with the shared Dockerfile:
+#       flyctl launch --dockerfile image-service/Dockerfile
+#       flyctl deploy
+#   * Secrets go through `fly secrets set KEY=VALUE`, never into this file.
+# =============================================================================
+
+app = "truck-dede-image"
+
+# Nearest region for your users; change per deploy target.
+primary_region = "iad"
+
+[build]
+  # Build from the repo root using this service's Dockerfile.
+  dockerfile = "image-service/Dockerfile"
+
+[env]
+  PORT = "8001"
+  LOG_LEVEL = "INFO"
+
+[http_service]
+  # Public HTTP -> container port.
+  internal_port = 8001
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 100
+    hard_limit = 200
+
+[[vm]]
+  # Small VM is fine for the stub/heavy-light workload; bump for real ML.
+  cpu_kind = "shared"
+  cpus = 1
+  memory_mb = 1024

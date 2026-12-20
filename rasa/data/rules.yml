@@ -1,0 +1,33 @@
+version: "3.1"
+
+rules:
+  - rule: greet and show main menu
+    steps:
+      - intent: greet
+      - action: action_welcome
+      - action: action_main_menu
+
+  - rule: photo request shows vehicle photos
+    steps:
+      - intent: photo_request
+      - action: action_vehicle_search
+
+  - rule: nlu fallback
+    steps:
+      - intent: nlu_fallback
+      - action: action_default_fallback
+
+  - rule: followup question answered
+    steps:
+      - intent: followup
+      - action: action_answer_question
+
+  - rule: thankyou
+    steps:
+      - intent: thankyou
+      - action: utter_thankyou
+
+  - rule: bot challenge
+    steps:
+      - intent: bot_challenge
+      - action: action_default_fallback

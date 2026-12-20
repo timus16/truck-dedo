@@ -1,0 +1,65 @@
+version: "3.1"
+
+stories:
+  - story: buyer journey
+    steps:
+      - intent: greet
+      - action: action_welcome
+      - action: action_main_menu
+      - intent: buy_vehicle
+      - action: action_vehicle_search
+      - intent: photo_request
+      - action: action_vehicle_search
+      - intent: price
+      - action: action_answer_question
+      - intent: loan
+      - action: action_answer_question
+      - intent: available
+      - action: action_answer_question
+      - intent: followup
+      - action: action_schedule_followup
+      - intent: thankyou
+      - action: utter_thankyou
+
+  - story: seller journey with form
+    steps:
+      - intent: greet
+      - action: action_welcome
+      - intent: sell_vehicle
+      - action: utter_photo_prompt
+      - action: seller_request_form
+      - active_loop: seller_request_form
+      - slot_was_set:
+          - requested_slot: null
+      - active_loop: null
+      - action: action_submit_seller_request
+      - intent: thankyou
+      - action: utter_thankyou
+
+  - story: join transport group journey
+    steps:
+      - intent: greet
+      - action: action_welcome
+      - intent: join_group
+      - action: group_join_form
+      - active_loop: group_join_form
+      - slot_was_set:
+          - requested_slot: null
+      - active_loop: null
+      - action: action_join_transport_group
+      - intent: thankyou
+      - action: utter_thankyou
+
+  - story: location sharing journey
+    steps:
+      - intent: greet
+      - action: action_welcome
+      - intent: location
+      - action: action_get_location
+      - intent: thankyou
+      - action: utter_thankyou
+
+  - story: out of scope story
+    steps:
+      - intent: out_of_scope
+      - action: action_default_fallback

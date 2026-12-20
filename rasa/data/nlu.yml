@@ -1,0 +1,372 @@
+version: "3.1"
+
+nlu:
+  - intent: greet
+    examples: |
+      - hi
+      - hello
+      - hey
+      - good morning
+      - good afternoon
+      - good evening
+      - hello truck dede
+      - hi there
+      - hey bot
+      - greetings
+      - yo
+      - hi bot
+      - hey there truck dede
+      - good morning mate
+      - hello can you help me
+      - hi i need help
+      - hey hey
+      - howdy
+      - hi dear
+      - good day
+      - hello welcome
+      - hi friend
+      - hey there friend
+      - start
+      - hello again
+      - hi it is me again
+
+  - intent: buy_vehicle
+    examples: |
+      - I want to buy a [Volvo FH16](vehicle_make)
+      - looking for a truck under [150000](price)
+      - I need a [Mercedes](vehicle_make) [Actros](vehicle_model)
+      - show me trucks for sale
+      - i want to purchase a truck
+      - buying a [Scania R500](vehicle_make)
+      - need a [2019](year) [Isuzu](vehicle_make) FRR
+      - do you sell trucks
+      - i am looking to buy a tipper truck
+      - want a [Toyota](vehicle_make) [Dyna](vehicle_model) under [$20000](price)
+      - any trucks available to buy
+      - i want a container truck
+      - search trucks for me
+      - looking for a [Ford](vehicle_make) cargo
+      - need to buy a dump truck
+      - i want a [Hino](vehicle_make) truck from [2020](year)
+      - show me buyable trucks
+      - trucks for purchase please
+      - i need a flatbed truck
+      - want to buy a [Kenworth](vehicle_make) t800
+      - my budget is [50000](price) for a truck
+      - find me a used [MAN](vehicle_make) truck
+      - i want to purchase a [Mitsubishi Fuso](vehicle_make)
+      - any [Benz](vehicle_make) trucks for sale
+      - i need a tractor head
+      - looking for a [2018](year) truck under [80000](price)
+
+  - intent: sell_vehicle
+    examples: |
+      - I want to sell my truck
+      - i have a truck to sell
+      - how do i list my vehicle
+      - sell vehicle
+      - i want to list my [Volvo](vehicle_make) for sale
+      - my [Scania](vehicle_make) is for sale
+      - i need to sell a [tipper](vehicle_model)
+      - want to sell my [2015](year) [Isuzu](vehicle_make)
+      - listing my truck please
+      - i am a seller
+      - how to sell on truck dede
+      - put my truck up for sale
+      - i want to offer my truck for sale
+      - selling a [Mercedes](vehicle_make) [Actros](vehicle_model)
+      - my truck needs a new owner
+      - vehicle for sale registration
+      - i have a [Hino](vehicle_make) to sell
+      - can you help me sell my car
+      - want to sell my [bus](vehicle_model)
+      - i own a truck and want to sell it
+      - list a vehicle for me
+      - i want to sell my [Kenworth](vehicle_make) from [2017](year)
+      - how much do you charge to sell
+      - sell my [flatbed](vehicle_model) truck
+      - register as a seller
+      - i have a used [Fuso](vehicle_make) for sale
+
+  - intent: photo_request
+    examples: |
+      - send me photos
+      - i want to see pictures
+      - show photos of trucks
+      - can i get photos
+      - send image please
+      - photos of available trucks
+      - i need pictures of the vehicles
+      - show me the photos
+      - picture of truck please
+      - send truck pictures
+      - any photos you can share
+      - i want photos with prices
+      - show me images
+      - send me a photo of the [Volvo](vehicle_make)
+      - photos for the truck i want
+      - can you send pics
+      - gallery please
+      - let me see the truck
+      - show me what it looks like
+      - send the images
+      - i want to see the vehicle photos
+      - photos now please
+      - picture please
+      - send photo of available trucks
+      - show images of trucks for sale
+
+  - intent: join_group
+    examples: |
+      - join transport group
+      - i want to join the group
+      - add me to transport group
+      - join group
+      - how do i join the group
+      - i want to be a member
+      - register me for the group
+      - transport group membership
+      - let me join the drivers group
+      - add my number to the group
+      - i want load offers in a group
+      - join the truckers group
+      - group join please
+      - enroll me in transport group
+      - i am a driver join me to the group
+      - want to join group of transporters
+      - sign me up for the group
+      - make me a group member
+      - include me in the transport group
+      - group registration
+      - i want to join your whatsapp group
+      - add me as member
+      - join the loading group
+      - let me into the drivers group
+      - membership for transport group
+
+  - intent: location
+    examples: |
+      - share location
+      - my location is [Lagos](location)
+      - i am in [Nairobi](location)
+      - share my location
+      - where are you located
+      - send my location
+      - location sharing
+      - i am at [Mombasa](location)
+      - my position
+      - share my address
+      - i stay in [Kampala](location)
+      - trucks near my location
+      - trucks near me
+      - i am located in [Accra](location)
+      - update my location
+      - my city is [Kigali](location)
+      - here is my location
+      - location please
+      - i want to share where i am
+      - send location to you
+      - my depot is in [Kaduna](location)
+      - i am currently in [Abuja](location)
+      - where is the truck located
+      - nearest loading point
+      - share GPS location
+
+  - intent: price
+    examples: |
+      - what is the price
+      - how much does it cost
+      - price of the [Volvo](vehicle_make)
+      - cost of this truck
+      - how much is the [Scania](vehicle_make)
+      - price please
+      - what is the price of [2020](year) trucks
+      - how much for a [tipper](vehicle_model)
+      - tell me the price
+      - pricing info
+      - is it expensive
+      - what do you charge
+      - price range of trucks
+      - how much do you want for it
+      - cost of [Isuzu](vehicle_make) FRR
+      - price for a used [Hino](vehicle_make)
+      - how much money
+      - what is the asking price
+      - price of trucks under [50000](price)
+      - fees and price
+      - how much should i pay
+      - price list please
+      - what is the cost for [Mercedes](vehicle_make)
+      - cheap trucks price
+      - tell me prices
+
+  - intent: loan
+    examples: |
+      - do you offer loans
+      - vehicle loan
+      - can i get a loan for a truck
+      - financing options
+      - do you have asset financing
+      - truck loan
+      - i want a loan
+      - how do i get a loan
+      - loan for vehicle purchase
+      - do you do installments
+      - payment plans
+      - can i pay in installments
+      - bank loan for truck
+      - financing a [Volvo](vehicle_make)
+      - hire purchase
+      - loan interest rate
+      - do you support loans
+      - credit for buying a truck
+      - i need financing
+      - loan application
+      - can you help with a loan
+      - mortgage for vehicle
+      - monthly payment options
+      - loan terms
+      - is financing available
+
+  - intent: available
+    examples: |
+      - what is available
+      - any trucks available
+      - show available trucks
+      - what do you have in stock
+      - are any trucks for sale
+      - availability
+      - do you have [Scania](vehicle_make) trucks
+      - what vehicles are available
+      - list available vehicles
+      - any [tipper](vehicle_model) trucks available
+      - stock availability
+      - what is in stock
+      - show me what is available
+      - are you guys open
+      - do you have trucks now
+      - current availability
+      - available [2020](year) trucks
+      - what can i buy
+      - any [Mercedes](vehicle_make) available
+      - show current stock
+      - trucks in stock
+      - is anything available
+      - what do you have today
+      - availability of trucks
+      - show all available
+
+  - intent: followup
+    examples: |
+      - follow up with me
+      - remind me later
+      - check back on me
+      - follow up please
+      - send me updates
+      - keep me updated
+      - remind me about the truck
+      - follow up in 24 hours
+      - ping me later
+      - i want a follow up
+      - do you do follow ups
+      - remind me tomorrow
+      - update me on my request
+      - contact me back later
+      - follow-up message please
+      - check on my seller request
+      - remind me about financing
+      - get back to me
+      - follow up on the photos
+      - notify me later
+      - send a reminder
+      - i will wait for your follow up
+      - follow up my inquiry
+      - remind me next week
+      - let me know later
+
+  - intent: thankyou
+    examples: |
+      - thank you
+      - thanks
+      - thanks a lot
+      - thank you so much
+      - ty
+      - thx
+      - appreciate it
+      - great thanks
+      - okay thanks
+      - thanks for your help
+      - much appreciated
+      - thank you bot
+      - nice thanks
+      - cool thanks
+      - thanks mate
+      - thankyou very much
+      - cheers
+      - alright thanks
+      - good thanks
+      - thanks a million
+      - many thanks
+      - thanking you
+      - awesome thank you
+      - perfect thanks
+      - thanks for the info
+
+  - intent: bot_challenge
+    examples: |
+      - are you a bot
+      - are you a robot
+      - am i talking to a bot
+      - am i speaking with a human
+      - are you human
+      - who are you
+      - what are you
+      - tell me you are a bot
+      - is this a robot
+      - bot or human
+      - are you real
+      - you are a machine right
+      - human or ai
+      - are you AI
+      - talking to a bot
+      - prove you are a bot
+      - are you an actual person
+      - chatbot
+      - you a robot
+      - who is this
+      - what is your name
+      - tell me about yourself
+      - are you automated
+      - is there a human behind this
+      - you are a computer
+
+  - intent: out_of_scope
+    examples: |
+      - what is the weather today
+      - tell me a joke
+      - book me a flight to Dubai
+      - who won the world cup
+      - write me an essay
+      - translate this to french
+      - what is the stock price of apple
+      - order me a pizza
+      - sing me a song
+      - what time is it in Tokyo
+      - how to boil an egg
+      - recommend a movie
+      - play some music
+      - what is the news
+      - do you know messi
+      - calculate 2345 times 67
+      - tell me about politics
+      - where can i buy bitcoin
+      - help me with my homework
+      - what should i cook tonight
+      - send me a meme
+      - is it going to rain
+      - how many days in a year
+      - what is the capital of france
+      - asdfghjkl
+      - ???
+      - random stuff here 12345
+      - blah blah blah

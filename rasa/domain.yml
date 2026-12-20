@@ -1,0 +1,95 @@
+version: "3.1"
+
+intents:
+  - greet
+  - buy_vehicle
+  - sell_vehicle
+  - photo_request
+  - join_group
+  - location
+  - price
+  - loan
+  - available
+  - followup
+  - thankyou
+  - bot_challenge
+  - out_of_scope
+
+entities:
+  - vehicle_make
+  - vehicle_model
+  - year
+  - price
+  - location
+
+slots:
+  seller_name:
+    type: text
+    influence_conversation: false
+  vehicle_details:
+    type: text
+    influence_conversation: false
+  vehicle_location:
+    type: text
+    influence_conversation: false
+  notes:
+    type: text
+    influence_conversation: false
+  member_name:
+    type: text
+    influence_conversation: false
+  member_location:
+    type: text
+    influence_conversation: false
+
+responses:
+  utter_welcome:
+    - text: "Welcome to Truck Dede! Your truck and vehicle marketplace on WhatsApp. How can I help you today?"
+  utter_main_menu:
+    - text: "Please choose an option:\n1. Buy a truck\n2. Sell my truck\n3. Join transport group\n4. Share location\nOr just ask me anything!"
+  utter_photo_prompt:
+    - text: "Send me a photo of your vehicle and I will help you list it."
+  utter_seller_confirm:
+    - text: "Thanks! Your seller request has been submitted. Our team will contact you soon on this number."
+  utter_group_confirm:
+    - text: "You are now part of the Truck Dede transport group! Members will share load offers with you."
+  utter_location_confirm:
+    - text: "Got your location, thank you! We will use it to find trucks or loads near you."
+  utter_fallback_text:
+    - text: "Sorry, I did not get that. You can say: buy a truck, sell my truck, join transport group, or share your location."
+  utter_followup_ack:
+    - text: "Sure! I will follow up with you in 24 hours with matching trucks and loads."
+  utter_loan_info:
+    - text: "We offer vehicle financing through partner banks: up to 5 years tenure, from 12% APR. Our agent will call you with a tailored quote."
+  utter_price_info:
+    - text: "Truck prices on Truck Dede range from $15,000 for older models up to $150,000 for new imported units. Ask me to show available trucks and I will send photos with prices."
+  utter_available_info:
+    - text: "Yes! We have trucks available right now. Say 'show me trucks' and I will send you photos and prices."
+  utter_thankyou:
+    - text: "You are welcome! Come back anytime. Truck Dede is here 24/7."
+
+actions:
+  - action_welcome
+  - action_main_menu
+  - action_vehicle_search
+  - action_submit_seller_request
+  - action_join_transport_group
+  - action_get_location
+  - action_answer_question
+  - action_schedule_followup
+  - action_default_fallback
+
+forms:
+  seller_request_form:
+    required_slots:
+      - seller_name
+      - vehicle_details
+      - vehicle_location
+  group_join_form:
+    required_slots:
+      - member_name
+      - member_location
+
+session_config:
+  session_expiration_time: 60
+  carry_over_slots: true

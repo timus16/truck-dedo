@@ -1,0 +1,15 @@
+recipe: default.v1
+language: en
+pipeline:
+  - name: WhitespaceTokenizer
+  - name: CountVectorsFeaturizer
+  - name: DIETClassifier
+    epochs: 100
+    random_seed: 42
+policies:
+  - name: FallbackPolicy
+    core_fallback_threshold: 0.3
+    fallback_action_name: action_default_fallback
+  - name: MemoizationPolicy
+  - name: TEDPolicy
+    max_history: 5

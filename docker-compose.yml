@@ -1,0 +1,363 @@
+# =============================================================================
+# Truck Dede - local development stack (Docker Compose)
+#
+# All service builds use the repo root (.) as the build context, with
+# per-service Dockerfiles referenced below (created by the service agents).
+#
+# Quick start:
+#   cp .env.example .env      # then edit secrets
+#   docker compose up --build -d
+#
+# GPU note: the vllm service is behind the "gpu" profile and requires the
+# NVIDIA container toolkit. Free-tier hosts (Render/Fly) have no GPUs, so
+# leave it disabled locally unless you actually have CUDA hardware:
+#   docker compose --profile gpu up --build -d
+# =============================================================================
+
+name: truckdedo
+
+networks:
+  # Single flat network so services can reach each other by container name
+  # (e.g. http://llm-service:8000).
+  backend:
+    driver: bridge
+
+volumes:
+  # Postgres data survives container recreation.
+  pgdata:
+  # Local FAISS index storage for rag-service (persisted across restarts).
+  faiss-data:
+  # Metabase application database (users, saved questions, dashboards).
+  metabase-data:
+
+services:
+  # ---------------------------------------------------------------------------
+  # Postgres 16 - primary datastore. db/init.sql is applied automatically on
+  # first boot of an empty volume.
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    container_name: truckdedo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-truckdedo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-truckdedo}
+      POSTGRES_DB: ${POSTGRES_DB:-truckdedo}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Schema/seed SQL runs once, only on an empty data directory.
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-truckdedo} -d ${POSTGRES_DB:-truckdedo}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # Rasa - conversational AI. This image runs BOTH the Rasa server (:5005)
+  # and the custom action server (:5055) internally, so we expose 5005 only.
+  # ---------------------------------------------------------------------------
+  rasa:
+    build:
+      context: .
+      dockerfile: rasa/Dockerfile
+    container_name: truckdedo-rasa
+    restart: unless-stopped
+    environment:
+      # Connection to Postgres for the tracker/sql store.
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://truckdedo:truckdedo@postgres:5432/truckdedo}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # The action server lives inside the same container, on localhost:5055.
+      RASA_ACTIONS_URL: http://localhost:5055
+    ports:
+      - "5005:5005"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # WhatsApp Cloud API gateway - receives webhooks and sends messages.
+  # Same Dockerfile as Rasa's gateway layer (rasa/Dockerfile.whatsapp-gateway).
+  # ---------------------------------------------------------------------------
+  whatsapp-gateway:
+    build:
+      context: .
+      dockerfile: rasa/Dockerfile.whatsapp-gateway
+    container_name: truckdedo-whatsapp-gateway
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://truckdedo:truckdedo@postgres:5432/truckdedo}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # WhatsApp Cloud API credentials. Without WHATSAPP_TOKEN the gateway
+      # runs in dry-run mode (logs outgoing messages instead of sending).
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_GRAPH_VERSION: ${WHATSAPP_GRAPH_VERSION:-v21.0}
+      # Internal service URLs (container-name based).
+      RASA_URL: ${RASA_URL:-http://rasa:5005}
+      LLM_SERVICE_URL: ${LLM_SERVICE_URL:-http://llm-service:8000}
+      IMAGE_SERVICE_URL: ${IMAGE_SERVICE_URL:-http://image-service:8001}
+      MCP_SERVER_URL: ${MCP_SERVER_URL:-http://mcp-server:8002}
+      RAG_SERVICE_URL: ${RAG_SERVICE_URL:-http://rag-service:8004}
+      POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
+      POSTHOG_HOST: ${POSTHOG_HOST:-https://us.i.posthog.com}
+    ports:
+      - "8003:8003"
+    depends_on:
+      rasa:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # image-service - photo intake / classification / quality checks (port 8001).
+  # ---------------------------------------------------------------------------
+  image-service:
+    build:
+      context: .
+      dockerfile: image-service/Dockerfile
+    container_name: truckdedo-image-service
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://truckdedo:truckdedo@postgres:5432/truckdedo}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      MCP_SERVER_URL: ${MCP_SERVER_URL:-http://mcp-server:8002}
+      POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
+      POSTHOG_HOST: ${POSTHOG_HOST:-https://us.i.posthog.com}
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # mcp-server - Model Context Protocol server exposing marketplace tools
+  # (vehicle search, listings, etc.) to the LLM layer (port 8002).
+  # ---------------------------------------------------------------------------
+  mcp-server:
+    build:
+      context: .
+      dockerfile: mcp-server/Dockerfile
+    container_name: truckdedo-mcp-server
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://truckdedo:truckdedo@postgres:5432/truckdedo}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LLM_SERVICE_URL: ${LLM_SERVICE_URL:-http://llm-service:8000}
+      POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
+      POSTHOG_HOST: ${POSTHOG_HOST:-https://us.i.posthog.com}
+    ports:
+      - "8002:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # llm-service - LLM abstraction layer (port 8000).
+  # LLM_BACKEND=stub by default so the stack runs with no API keys or GPU;
+  # switch to "openai" / "vllm" backends via .env when real models are wired.
+  # ---------------------------------------------------------------------------
+  llm-service:
+    build:
+      context: .
+      dockerfile: llm-service/Dockerfile
+    container_name: truckdedo-llm-service
+    restart: unless-stopped
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LLM_BACKEND: ${LLM_BACKEND:-stub}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://truckdedo:truckdedo@postgres:5432/truckdedo}
+      # Used when LLM_BACKEND=vllm (points at the gpu-profile service below).
+      VLLM_BASE_URL: ${VLLM_BASE_URL:-http://vllm:8000/v1}
+      VLLM_MODEL: ${VLLM_MODEL:-nvidia/Nemotron-4-3B-Instruct}
+      POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
+      POSTHOG_HOST: ${POSTHOG_HOST:-https://us.i.posthog.com}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # rag-service - retrieval-augmented generation over catalog docs using
+  # FAISS + sentence-transformers embeddings (port 8004). Index persists in
+  # the faiss-data volume at /app/data/faiss (FAISS_INDEX_PATH=data/faiss).
+  # ---------------------------------------------------------------------------
+  rag-service:
+    build:
+      context: .
+      dockerfile: rag/Dockerfile
+    container_name: truckdedo-rag-service
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://truckdedo:truckdedo@postgres:5432/truckdedo}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-sentence-transformers/all-MiniLM-L6-v2}
+      FAISS_INDEX_PATH: ${FAISS_INDEX_PATH:-data/faiss}
+      RAG_BACKEND: ${RAG_BACKEND:-faiss}
+      LLM_SERVICE_URL: ${LLM_SERVICE_URL:-http://llm-service:8000}
+      # Protects the /ingest endpoint (make ingest / RAG ingestion jobs).
+      INGEST_TOKEN: ${INGEST_TOKEN:-}
+      POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
+      POSTHOG_HOST: ${POSTHOG_HOST:-https://us.i.posthog.com}
+    ports:
+      - "8004:8004"
+    volumes:
+      # Persist the FAISS index and embedding cache across restarts.
+      - faiss-data:/app/data/faiss
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # scheduler-worker - Celery worker for scheduled/background jobs
+  # (reminders, follow-ups, ingestion). No published ports.
+  # ---------------------------------------------------------------------------
+  scheduler-worker:
+    build:
+      context: .
+      dockerfile: scheduler/Dockerfile
+    container_name: truckdedo-scheduler-worker
+    restart: unless-stopped
+    command: celery -A scheduler.celery_app worker --loglevel=INFO
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://truckdedo:truckdedo@postgres:5432/truckdedo}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LLM_SERVICE_URL: ${LLM_SERVICE_URL:-http://llm-service:8000}
+      RAG_SERVICE_URL: ${RAG_SERVICE_URL:-http://rag-service:8004}
+      POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
+      POSTHOG_HOST: ${POSTHOG_HOST:-https://us.i.posthog.com}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # scheduler-beat - Celery beat, emits the periodic tasks the worker runs.
+  # Shares the same image as scheduler-worker; only the command differs.
+  # ---------------------------------------------------------------------------
+  scheduler-beat:
+    build:
+      context: .
+      dockerfile: scheduler/Dockerfile
+    container_name: truckdedo-scheduler-beat
+    restart: unless-stopped
+    command: celery -A scheduler.celery_app beat --loglevel=INFO --schedule /tmp/celerybeat-schedule
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://truckdedo:truckdedo@postgres:5432/truckdedo}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LLM_SERVICE_URL: ${LLM_SERVICE_URL:-http://llm-service:8000}
+      RAG_SERVICE_URL: ${RAG_SERVICE_URL:-http://rag-service:8004}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # Metabase - BI dashboards over the truckdedo Postgres (port 3000).
+  # See metabase/README.md for first-run setup and KPI SQL.
+  # ---------------------------------------------------------------------------
+  metabase:
+    image: metabase/metabase:latest
+    container_name: truckdedo-metabase
+    restart: unless-stopped
+    environment:
+      # Metabase keeps its own app DB in the metabase-data volume.
+      MB_DB_TYPE: h2
+    ports:
+      - "3000:3000"
+    volumes:
+      - metabase-data:/metabase.db
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # Prometheus - metrics collection (port 9090). Scrapes the /metrics
+  # endpoints of the FastAPI services; see monitoring/prometheus.yml.
+  # ---------------------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus
+    container_name: truckdedo-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # Grafana - dashboards (port 3001), pre-provisioned with the Prometheus
+  # datasource and the Truck Dede KPI dashboard from monitoring/grafana.
+  # Dev-only admin credentials; change before exposing anywhere public.
+  # ---------------------------------------------------------------------------
+  grafana:
+    image: grafana/grafana
+    container_name: truckdedo-grafana
+    restart: unless-stopped
+    environment:
+      # DEV CREDENTIALS ONLY - do not reuse in production.
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # vLLM - optional GPU-hosted OpenAI-compatible LLM server (port 8080).
+  # REQUIRES an NVIDIA GPU + the nvidia-container-toolkit. Free-tier PaaS
+  # (Render/Fly) has no GPU: use llm-service with LLM_BACKEND=stub locally or
+  # point VLLM_BASE_URL at an external OpenAI-compatible endpoint instead.
+  # Enable with: docker compose --profile gpu up --build -d
+  # ---------------------------------------------------------------------------
+  vllm:
+    build:
+      context: .
+      dockerfile: llm-service/Dockerfile.vllm
+    container_name: truckdedo-vllm
+    restart: unless-stopped
+    profiles: ["gpu"]
+    environment:
+      # 4-bit bitsandbytes quantised load to fit smaller GPUs.
+      HF_TOKEN: ${HF_TOKEN:-}
+    ports:
+      - "8080:8000"
+    # Serve Nemotron-4-3B-Instruct with 4-bit bitsandbytes quantised loading,
+    # 8k context window, on internal port 8000 (mapped to host 8080).
+    command: >
+      vllm serve nvidia/Nemotron-4-3B-Instruct
+      --load-format bitsandbytes
+      --max-model-len 8192
+      --port 8000
+    networks:
+      - backend

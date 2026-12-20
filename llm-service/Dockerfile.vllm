@@ -1,0 +1,41 @@
+# =============================================================================
+# llm-service: OPTIONAL vLLM GPU server image (compose "gpu" profile).
+#
+# HARD REQUIREMENTS (this image will NOT run without them):
+#   * An NVIDIA GPU with a current driver on the host machine.
+#   * nvidia-container-toolkit installed so Docker can pass the GPU through
+#     (docker run --gpus all ...).
+#   * HF_TOKEN env var for gated Hugging Face model repos (set in compose).
+#
+# FREE-TIER HOSTS (Render, Fly.io, most PaaS plans) HAVE NO GPUs. Do NOT
+# deploy this image there. On free tiers keep llm-service on
+# LLM_BACKEND=stub (the default), or point VLLM_BASE_URL at an external
+# OpenAI-compatible endpoint (hosted vLLM, TGI, OpenAI, Together, ...).
+#
+# LOCAL GPU USAGE (compose supplies the command, mirrored below):
+#   docker compose --profile gpu up --build -d
+# The compose command is:
+#   vllm serve nvidia/Nemotron-4-3B-Instruct
+#     --load-format bitsandbytes --max-model-len 8192 --port 8000
+#
+# 4-BIT NOTE: --load-format bitsandbytes loads the model 4-bit (NF4) so
+# Nemotron-4-3B-Instruct fits on smaller GPUs (~6-8 GB VRAM). Compose maps
+# container port 8000 to host port 8080; llm-service reaches it at
+# http://vllm:8000/v1 inside the compose network.
+#
+# Nothing extra is installed here; the base image already ships vLLM.
+# ENTRYPOINT is cleared and CMD mirrors the compose command so a bare
+# `docker run --gpus all -p 8000:8000 <image>` works without compose.
+# =============================================================================
+FROM vllm/vllm-openai:latest
+
+ENV PIP_NO_CACHE_DIR=1 \
+    PYTHONUNBUFFERED=1
+
+EXPOSE 8000
+
+# Clear the base image entrypoint so CMD (and compose's `command:` override)
+# runs verbatim.
+ENTRYPOINT []
+
+CMD ["vllm", "serve", "nvidia/Nemotron-4-3B-Instruct", "--load-format", "bitsandbytes", "--max-model-len", "8192", "--port", "8000"]

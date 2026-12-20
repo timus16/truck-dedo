@@ -1,0 +1,44 @@
+# =============================================================================
+# Prometheus scrape configuration for Truck Dede.
+# Scrapes the /metrics endpoints exposed by the FastAPI services (via
+# prometheus-client middleware). Targets use docker-compose service names on
+# the "backend" network.
+#
+# NOTE: rasa has no /metrics endpoint (the Rasa server itself does not expose
+# prometheus metrics), so it is intentionally absent from the scrape jobs.
+# =============================================================================
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # Prometheus itself - handy for verifying the stack is alive.
+  - job_name: prometheus
+    static_configs:
+      - targets: ["prometheus:9090"]
+
+  - job_name: image_service
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["image-service:8001"]
+
+  - job_name: mcp_server
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["mcp-server:8002"]
+
+  - job_name: llm_service
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["llm-service:8000"]
+
+  - job_name: rag_service
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["rag-service:8004"]
+
+  - job_name: whatsapp_gateway
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["whatsapp-gateway:8003"]

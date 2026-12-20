@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+httpx
+sqlalchemy
+psycopg[binary]
+pydantic-settings
+prometheus-client
+faiss-cpu
+sentence-transformers
+haystack-ai

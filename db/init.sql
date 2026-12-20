@@ -1,0 +1,364 @@
+-- =============================================================================
+-- Truck Dede - PostgreSQL 16 bootstrap schema + idempotent seed data
+-- =============================================================================
+-- This file is auto-mounted by docker-compose into the postgres container at
+-- /docker-entrypoint-initdb.d/init.sql and runs automatically on the FIRST
+-- start of a fresh database volume only.
+--
+-- It can also be re-run manually at any time against an existing database:
+--     psql "$DATABASE_URL" -f db/init.sql
+--
+-- All DDL uses CREATE ... IF NOT EXISTS and all seed rows use fixed UUIDs with
+-- ON CONFLICT (id) DO NOTHING, so re-running this file is safe and never
+-- duplicates or overwrites live data.
+--
+-- No extensions are required: gen_random_uuid() is built into PostgreSQL 13+.
+-- =============================================================================
+
+-- -----------------------------------------------------------------------------
+-- sellers: vehicle sellers approved (or pending) by an admin
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sellers (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name            VARCHAR(160) NOT NULL,
+    phone_whatsapp  VARCHAR(32) UNIQUE,
+    location        VARCHAR(160),
+    notes           TEXT,
+    status          VARCHAR(20) NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'approved', 'rejected')),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- -----------------------------------------------------------------------------
+-- vehicles: the truck / vehicle marketplace inventory
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS vehicles (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    make            VARCHAR(80) NOT NULL,
+    model           VARCHAR(120) NOT NULL,
+    year            INT NOT NULL,
+    price_usd       NUMERIC(12,2) NOT NULL DEFAULT 0,
+    mileage_km      INT,
+    condition       VARCHAR(20) NOT NULL DEFAULT 'used'
+                    CHECK (condition IN ('new', 'used')),
+    transmission    VARCHAR(20),
+    fuel            VARCHAR(20),
+    location        VARCHAR(160),
+    description     TEXT,
+    status          VARCHAR(20) NOT NULL DEFAULT 'available'
+                    CHECK (status IN ('available', 'reserved', 'sold')),
+    seller_id       UUID REFERENCES sellers(id),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- -----------------------------------------------------------------------------
+-- vehicle_photos: photo gallery per vehicle (caption + optional price override)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS vehicle_photos (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    vehicle_id      UUID NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+    url             TEXT NOT NULL,
+    caption         TEXT,
+    price_usd       NUMERIC(12,2) NULL,  -- overrides vehicles.price_usd when set
+    sort_order      INT DEFAULT 0,
+    is_primary      BOOLEAN DEFAULT false,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- -----------------------------------------------------------------------------
+-- seller_requests: inbound "I want to sell my truck" requests from WhatsApp
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS seller_requests (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    phone_whatsapp      VARCHAR(32),
+    seller_name         VARCHAR(160),
+    vehicle_make        VARCHAR(80),
+    vehicle_model       VARCHAR(120),
+    vehicle_year        INT,
+    price_expectation   NUMERIC(12,2),
+    photos              JSONB,           -- array of photo URLs / media ids
+    location            VARCHAR(160),
+    notes               TEXT,
+    status              VARCHAR(20) NOT NULL DEFAULT 'new'
+                        CHECK (status IN ('new', 'contacted', 'closed')),
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- -----------------------------------------------------------------------------
+-- transport_group_members: users who joined the transport group via the bot
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS transport_group_members (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    phone_whatsapp  VARCHAR(32) NOT NULL,
+    name            VARCHAR(160),
+    location        VARCHAR(160),
+    active          BOOLEAN NOT NULL DEFAULT true,
+    joined_at       TIMESTAMPTZ DEFAULT now()
+);
+
+-- -----------------------------------------------------------------------------
+-- user_locations: locations shared by users, optionally pinned to a vehicle
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS user_locations (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    phone_whatsapp  VARCHAR(32),
+    vehicle_id      UUID REFERENCES vehicles(id),
+    lat             DOUBLE PRECISION,
+    lng             DOUBLE PRECISION,
+    address         VARCHAR(255),
+    source          VARCHAR(40) DEFAULT 'whatsapp',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- -----------------------------------------------------------------------------
+-- conversations: one row per WhatsApp conversation, holds Rasa-style state
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS conversations (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    phone_whatsapp  VARCHAR(32) UNIQUE NOT NULL,
+    state           JSONB NOT NULL DEFAULT '{}',
+    last_intent     VARCHAR(80),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- -----------------------------------------------------------------------------
+-- message_events: raw inbound / outbound message log (audit + analytics)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS message_events (
+    id              BIGSERIAL PRIMARY KEY,
+    conversation_id UUID REFERENCES conversations(id),
+    direction       VARCHAR(4) CHECK (direction IN ('in', 'out')),
+    channel         VARCHAR(20) DEFAULT 'whatsapp',
+    intent          VARCHAR(80),
+    text            TEXT,
+    payload         JSONB,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- -----------------------------------------------------------------------------
+-- follow_ups: scheduled outbound follow-ups (Celery + Postgres broker)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS follow_ups (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    conversation_id UUID REFERENCES conversations(id),
+    phone_whatsapp  VARCHAR(32),
+    template        VARCHAR(40),
+    scheduled_at    TIMESTAMPTZ,
+    status          VARCHAR(20) NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'sent', 'cancelled', 'done')),
+    attempts        INT NOT NULL DEFAULT 0,
+    last_error      TEXT,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    sent_at         TIMESTAMPTZ
+);
+
+-- -----------------------------------------------------------------------------
+-- kpi_events: analytics event stream feeding PostHog + Metabase dashboards
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS kpi_events (
+    id              BIGSERIAL PRIMARY KEY,
+    event_type      VARCHAR(40)
+                    CHECK (event_type IN ('reply', 'photo_sent', 'seller_request',
+                                          'group_join', 'followup_sent')),
+    conversation_id UUID,
+    phone_whatsapp  VARCHAR(32),
+    metadata        JSONB,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- =============================================================================
+-- Indexes
+-- =============================================================================
+
+-- FK columns
+CREATE INDEX IF NOT EXISTS idx_vehicles_seller_id            ON vehicles(seller_id);
+CREATE INDEX IF NOT EXISTS idx_vehicle_photos_vehicle_id     ON vehicle_photos(vehicle_id);
+CREATE INDEX IF NOT EXISTS idx_user_locations_vehicle_id     ON user_locations(vehicle_id);
+CREATE INDEX IF NOT EXISTS idx_message_events_conversation_id ON message_events(conversation_id);
+CREATE INDEX IF NOT EXISTS idx_follow_ups_conversation_id    ON follow_ups(conversation_id);
+
+-- phone_whatsapp lookups
+CREATE INDEX IF NOT EXISTS idx_seller_requests_phone         ON seller_requests(phone_whatsapp);
+CREATE INDEX IF NOT EXISTS idx_tgm_phone                     ON transport_group_members(phone_whatsapp);
+CREATE INDEX IF NOT EXISTS idx_user_locations_phone          ON user_locations(phone_whatsapp);
+CREATE INDEX IF NOT EXISTS idx_follow_ups_phone              ON follow_ups(phone_whatsapp);
+
+-- status columns
+CREATE INDEX IF NOT EXISTS idx_vehicles_status               ON vehicles(status);
+CREATE INDEX IF NOT EXISTS idx_seller_requests_status        ON seller_requests(status);
+CREATE INDEX IF NOT EXISTS idx_sellers_status                ON sellers(status);
+CREATE INDEX IF NOT EXISTS idx_follow_ups_status             ON follow_ups(status);
+
+-- follow-up scheduling scan (Celery beat query pattern)
+CREATE INDEX IF NOT EXISTS idx_follow_ups_scheduled_at       ON follow_ups(scheduled_at);
+
+-- KPI analytics
+CREATE INDEX IF NOT EXISTS idx_kpi_events_created_at         ON kpi_events(created_at);
+CREATE INDEX IF NOT EXISTS idx_kpi_events_created_event_type ON kpi_events(created_at, event_type);
+CREATE INDEX IF NOT EXISTS idx_kpi_events_event_type         ON kpi_events(event_type);
+
+-- =============================================================================
+-- Seed data (idempotent: fixed UUIDs + ON CONFLICT DO NOTHING)
+-- =============================================================================
+
+-- 1 approved seller -----------------------------------------------------------
+INSERT INTO sellers (id, name, phone_whatsapp, location, notes, status) VALUES
+    ('a1000000-0000-4000-8000-000000000001', 'TransCargo Ltd', '+15550100001',
+     'Rotterdam, Netherlands', 'Long-standing fleet seller, 40+ trucks sold.', 'approved')
+ON CONFLICT (id) DO NOTHING;
+
+-- 6 trucks ---------------------------------------------------------------------
+INSERT INTO vehicles (id, make, model, year, price_usd, mileage_km, condition,
+                      transmission, fuel, location, description, status, seller_id) VALUES
+    ('b2000000-0000-4000-8000-000000000001', 'Volvo', 'FH16', 2021, 145000.00, 320000, 'used',
+     'automated manual', 'diesel', 'Rotterdam, Netherlands',
+     'Flagship FH16 750, full service history, retarder + air suspension.', 'available',
+     'a1000000-0000-4000-8000-000000000001'),
+    ('b2000000-0000-4000-8000-000000000002', 'Mercedes-Benz', 'Actros', 2020, 120000.00, 410000, 'used',
+     'automated manual', 'diesel', 'Antwerp, Belgium',
+     'Actros 1845 LS, Euro 6, new tyres, ready for immediate dispatch.', 'available',
+     'a1000000-0000-4000-8000-000000000001'),
+    ('b2000000-0000-4000-8000-000000000003', 'Scania', 'R500', 2019, 98000.00, 520000, 'used',
+     'manual', 'diesel', 'Hamburg, Germany',
+     'R500 6x2, well maintained, recent brake overhaul, cruise control.', 'available',
+     'a1000000-0000-4000-8000-000000000001'),
+    ('b2000000-0000-4000-8000-000000000004', 'Isuzu', 'NPR', 2022, 32000.00, 45000, 'new',
+     'manual', 'diesel', 'Nairobi, Kenya',
+     'NPR box truck, 3.5t GVW, low delivery mileage, warranty included.', 'available',
+     'a1000000-0000-4000-8000-000000000001'),
+    ('b2000000-0000-4000-8000-000000000005', 'Ford', 'Transit', 2021, 21500.00, 78000, 'used',
+     'manual', 'diesel', 'Lagos, Nigeria',
+     'Transit LWB panel van / light commercial, single owner.', 'available',
+     'a1000000-0000-4000-8000-000000000001'),
+    ('b2000000-0000-4000-8000-000000000006', 'Tata', 'LPT 1613', 2018, 18000.00, 145000, 'used',
+     'manual', 'diesel', 'Mumbai, India',
+     'LPT 1613 tipper, 10t payload, robust city/construction use.', 'reserved',
+     'a1000000-0000-4000-8000-000000000001')
+ON CONFLICT (id) DO NOTHING;
+
+-- 15 vehicle photos (2-3 per truck, price_usd NULL = inherit vehicle price) ---
+INSERT INTO vehicle_photos (id, vehicle_id, url, caption, sort_order, is_primary) VALUES
+    ('c3000000-0000-4000-8000-000000000001', 'b2000000-0000-4000-8000-000000000001', 'https://picsum.photos/seed/truck1a/800/600', 'Volvo FH16 front view', 0, true),
+    ('c3000000-0000-4000-8000-000000000002', 'b2000000-0000-4000-8000-000000000001', 'https://picsum.photos/seed/truck1b/800/600', 'FH16 cabin interior', 1, false),
+    ('c3000000-0000-4000-8000-000000000003', 'b2000000-0000-4000-8000-000000000001', 'https://picsum.photos/seed/truck1c/800/600', 'FH16 engine bay', 2, false),
+    ('c3000000-0000-4000-8000-000000000004', 'b2000000-0000-4000-8000-000000000002', 'https://picsum.photos/seed/truck2a/800/600', 'Mercedes-Benz Actros side', 0, true),
+    ('c3000000-0000-4000-8000-000000000005', 'b2000000-0000-4000-8000-000000000002', 'https://picsum.photos/seed/truck2b/800/600', 'Actros dashboard', 1, false),
+    ('c3000000-0000-4000-8000-000000000006', 'b2000000-0000-4000-8000-000000000002', 'https://picsum.photos/seed/truck2c/800/600', 'Actros tyres (new)', 2, false),
+    ('c3000000-0000-4000-8000-000000000007', 'b2000000-0000-4000-8000-000000000003', 'https://picsum.photos/seed/truck3a/800/600', 'Scania R500 front', 0, true),
+    ('c3000000-0000-4000-8000-000000000008', 'b2000000-0000-4000-8000-000000000003', 'https://picsum.photos/seed/truck3b/800/600', 'R500 cargo area', 1, false),
+    ('c3000000-0000-4000-8000-000000000009', 'b2000000-0000-4000-8000-000000000004', 'https://picsum.photos/seed/truck4a/800/600', 'Isuzu NPR box truck', 0, true),
+    ('c3000000-0000-4000-8000-000000000010', 'b2000000-0000-4000-8000-000000000004', 'https://picsum.photos/seed/truck4b/800/600', 'NPR cab', 1, false),
+    ('c3000000-0000-4000-8000-000000000011', 'b2000000-0000-4000-8000-000000000005', 'https://picsum.photos/seed/truck5a/800/600', 'Ford Transit panel van', 0, true),
+    ('c3000000-0000-4000-8000-000000000012', 'b2000000-0000-4000-8000-000000000005', 'https://picsum.photos/seed/truck5b/800/600', 'Transit cargo interior', 1, false),
+    ('c3000000-0000-4000-8000-000000000013', 'b2000000-0000-4000-8000-000000000006', 'https://picsum.photos/seed/truck6a/800/600', 'Tata LPT tipper', 0, true),
+    ('c3000000-0000-4000-8000-000000000014', 'b2000000-0000-4000-8000-000000000006', 'https://picsum.photos/seed/truck6b/800/600', 'LPT dump body', 1, false),
+    ('c3000000-0000-4000-8000-000000000015', 'b2000000-0000-4000-8000-000000000006', 'https://picsum.photos/seed/truck6c/800/600', 'LPT chassis', 2, false)
+ON CONFLICT (id) DO NOTHING;
+-- 3 pending seller requests ----------------------------------------------------
+INSERT INTO seller_requests (id, phone_whatsapp, seller_name, vehicle_make, vehicle_model,
+                             vehicle_year, price_expectation, photos, location, notes, status) VALUES
+    ('d4000000-0000-4000-8000-000000000001', '+15550100101', 'John Mensah',
+     'Volvo', 'FM', 2017, 45000.00,
+     '["https://picsum.photos/seed/srq1a/800/600", "https://picsum.photos/seed/srq1b/800/600"]',
+     'Accra, Ghana', 'Single owner, full service history, needs minor bodywork.', 'new'),
+    ('d4000000-0000-4000-8000-000000000002', '+15550100102', 'Fatima Al-Sayed',
+     'Hino', '500 Series', 2019, 62000.00,
+     '["https://picsum.photos/seed/srq2a/800/600"]',
+     'Dubai, UAE', 'Refrigerated box body, asking firm price.', 'new'),
+    ('d4000000-0000-4000-8000-000000000003', '+15550100103', 'Piotr Nowak',
+     'DAF', 'XF 480', 2016, 38000.00,
+     NULL,
+     'Warsaw, Poland', 'High mileage but engine recently rebuilt.', 'contacted')
+ON CONFLICT (id) DO NOTHING;
+
+-- 5 transport group members -----------------------------------------------------
+INSERT INTO transport_group_members (id, phone_whatsapp, name, location, active) VALUES
+    ('e5000000-0000-4000-8000-000000000001', '+15550100201', 'Kwame Boateng', 'Accra, Ghana', true),
+    ('e5000000-0000-4000-8000-000000000002', '+15550100202', 'Maria Garcia', 'Madrid, Spain', true),
+    ('e5000000-0000-4000-8000-000000000003', '+15550100203', 'Ahmed Hassan', 'Cairo, Egypt', true),
+    ('e5000000-0000-4000-8000-000000000004', '+15550100204', 'Grace Wanjiru', 'Nairobi, Kenya', true),
+    ('e5000000-0000-4000-8000-000000000005', '+15550100205', 'Lucas Muller', 'Hamburg, Germany', false)
+ON CONFLICT (id) DO NOTHING;
+
+-- 8 user locations --------------------------------------------------------------
+INSERT INTO user_locations (id, phone_whatsapp, vehicle_id, lat, lng, address, source) VALUES
+    ('f6000000-0000-4000-8000-000000000001', '+15550100001', 'b2000000-0000-4000-8000-000000000001', 51.9244, 4.4777, 'Waalhaven, Rotterdam, Netherlands', 'whatsapp'),
+    ('f6000000-0000-4000-8000-000000000002', '+15550100001', 'b2000000-0000-4000-8000-000000000002', 51.2194, 4.4025, 'Port of Antwerp, Belgium', 'whatsapp'),
+    ('f6000000-0000-4000-8000-000000000003', '+15550100001', 'b2000000-0000-4000-8000-000000000003', 53.5511, 9.9937, 'Hafencity, Hamburg, Germany', 'whatsapp'),
+    ('f6000000-0000-4000-8000-000000000004', '+15550100001', 'b2000000-0000-4000-8000-000000000004', -1.2921, 36.8219, 'Industrial Area, Nairobi, Kenya', 'whatsapp'),
+    ('f6000000-0000-4000-8000-000000000005', '+15550100201', NULL, 5.6037, -0.1870, 'Kumasi, Ghana', 'whatsapp'),
+    ('f6000000-0000-4000-8000-000000000006', '+15550100202', NULL, 40.4168, -3.7038, 'Madrid, Spain', 'whatsapp'),
+    ('f6000000-0000-4000-8000-000000000007', '+15550100203', NULL, 30.0444, 31.2357, 'Cairo, Egypt', 'whatsapp'),
+    ('f6000000-0000-4000-8000-000000000008', '+15550100101', NULL, 5.6037, -0.1870, 'Osu, Accra, Ghana', 'manual')
+ON CONFLICT (id) DO NOTHING;
+
+-- 3 conversations with state ----------------------------------------------------
+INSERT INTO conversations (id, phone_whatsapp, state, last_intent) VALUES
+    ('0a700000-0000-4000-8000-000000000001', '+15550100201',
+     '{"stage": "buyer", "collected": {"make": "Volvo", "model": "FH16", "budget_usd": 150000}, "menu_context": null}',
+     'request_photos'),
+    ('0a700000-0000-4000-8000-000000000002', '+15550100101',
+     '{"stage": "seller", "collected": {"vehicle_make": "Volvo", "vehicle_model": "FM", "vehicle_year": 2017}, "menu_context": "sell"}',
+     'provide_seller_details'),
+    ('0a700000-0000-4000-8000-000000000003', '+15550100202',
+     '{"stage": "location", "collected": {}, "menu_context": null}',
+     'share_location')
+ON CONFLICT (id) DO NOTHING;
+-- ~20 message events ------------------------------------------------------------
+INSERT INTO message_events (id, conversation_id, direction, channel, intent, text) VALUES
+    (900001, '0a700000-0000-4000-8000-000000000001', 'in',  'whatsapp', 'greet',                 'Hi'),
+    (900002, '0a700000-0000-4000-8000-000000000001', 'out', 'whatsapp', 'greet',                 'Welcome to Truck Dede! Reply 1 to buy, 2 to sell, 3 to join the transport group, 4 to share your location.'),
+    (900003, '0a700000-0000-4000-8000-000000000001', 'in',  'whatsapp', 'main_menu',             '1'),
+    (900004, '0a700000-0000-4000-8000-000000000001', 'out', 'whatsapp', 'main_menu',             'Great! Tell me the make and model you are looking for, or say "show trucks".'),
+    (900005, '0a700000-0000-4000-8000-000000000001', 'in',  'whatsapp', 'request_photos',        'Show me Volvo FH16 trucks'),
+    (900006, '0a700000-0000-4000-8000-000000000001', 'out', 'whatsapp', 'show_photos',           'Volvo FH16 2021 - $145,000 - Rotterdam, NL. Photos: https://picsum.photos/seed/truck1a/800/600'),
+    (900007, '0a700000-0000-4000-8000-000000000001', 'in',  'whatsapp', 'ask_question',          'What is the mileage?'),
+    (900008, '0a700000-0000-4000-8000-000000000001', 'out', 'whatsapp', 'answer_question',       'The Volvo FH16 2021 has done 320,000 km and comes with full service history.'),
+    (900009, '0a700000-0000-4000-8000-000000000002', 'in',  'whatsapp', 'greet',                 'Hello, I want to sell my truck'),
+    (900010, '0a700000-0000-4000-8000-000000000002', 'out', 'whatsapp', 'greet',                 'Welcome to Truck Dede! Reply 1 to buy, 2 to sell, 3 to join the transport group, 4 to share your location.'),
+    (900011, '0a700000-0000-4000-8000-000000000002', 'in',  'whatsapp', 'main_menu',             '2'),
+    (900012, '0a700000-0000-4000-8000-000000000002', 'out', 'whatsapp', 'main_menu',             'Sure! Please share your name, the truck make/model/year, your location, and photos if you have them.'),
+    (900013, '0a700000-0000-4000-8000-000000000002', 'in',  'whatsapp', 'provide_seller_details','John Mensah, Volvo FM 2017, Accra, expecting $45,000'),
+    (900014, '0a700000-0000-4000-8000-000000000002', 'out', 'whatsapp', 'seller_request_saved',  'Thanks John! Your listing request is saved (ref d4000000). Our team will contact you shortly.'),
+    (900015, '0a700000-0000-4000-8000-000000000003', 'in',  'whatsapp', 'greet',                 'Hi there'),
+    (900016, '0a700000-0000-4000-8000-000000000003', 'out', 'whatsapp', 'greet',                 'Welcome to Truck Dede! Reply 1 to buy, 2 to sell, 3 to join the transport group, 4 to share your location.'),
+    (900017, '0a700000-0000-4000-8000-000000000003', 'in',  'whatsapp', 'share_location',        'Here is my location'),
+    (900018, '0a700000-0000-4000-8000-000000000003', 'out', 'whatsapp', 'location_saved',        'Location received and saved. Thanks!'),
+    (900019, '0a700000-0000-4000-8000-000000000001', 'in',  'whatsapp', 'other',                 'Do you deliver to Ghana?'),
+    (900020, '0a700000-0000-4000-8000-000000000001', 'out', 'whatsapp', 'answer_question',       'We can arrange transport through our transport group. Would you like to join?')
+ON CONFLICT (id) DO NOTHING;
+
+-- 10 follow-ups (mix of pending / sent / done) ----------------------------------
+INSERT INTO follow_ups (id, conversation_id, phone_whatsapp, template, scheduled_at, status, attempts, sent_at) VALUES
+    ('0b800000-0000-4000-8000-000000000001', '0a700000-0000-4000-8000-000000000001', '+15550100201', 'photo_request_followup',  now() + interval '24 hours', 'pending', 0, NULL),
+    ('0b800000-0000-4000-8000-000000000002', '0a700000-0000-4000-8000-000000000002', '+15550100101', 'seller_request_followup', now() + interval '24 hours', 'pending', 0, NULL),
+    ('0b800000-0000-4000-8000-000000000003', '+15550100204', '+15550100204', 'group_join_followup', now() + interval '48 hours', 'pending', 0, NULL),
+    ('0b800000-0000-4000-8000-000000000004', NULL, '+15550100301', 'photo_request_followup', now() + interval '12 hours', 'pending', 0, NULL),
+    ('0b800000-0000-4000-8000-000000000005', NULL, '+15550100302', 'seller_request_followup', now() + interval '6 hours',  'pending', 1, NULL),
+    ('0b800000-0000-4000-8000-000000000006', NULL, '+15550100303', 're_engagement',           now() + interval '72 hours', 'pending', 0, NULL),
+    ('0b800000-0000-4000-8000-000000000007', '0a700000-0000-4000-8000-000000000001', '+15550100201', 'photo_request_followup', now() - interval '20 hours', 'sent', 1, now() - interval '19 hours'),
+    ('0b800000-0000-4000-8000-000000000008', '0a700000-0000-4000-8000-000000000003', '+15550100202', 'location_followup',      now() - interval '30 hours', 'sent', 1, now() - interval '29 hours'),
+    ('0b800000-0000-4000-8000-000000000009', NULL, '+15550100304', 'group_join_followup',      now() - interval '50 hours', 'sent', 1, now() - interval '49 hours'),
+    ('0b800000-0000-4000-8000-000000000010', NULL, '+15550100305', 'photo_request_followup',   now() - interval '72 hours', 'done', 1, now() - interval '71 hours')
+ON CONFLICT (id) DO NOTHING;
+
+-- Sample KPI events --------------------------------------------------------------
+INSERT INTO kpi_events (event_type, conversation_id, phone_whatsapp, metadata) VALUES
+    ('reply',          '0a700000-0000-4000-8000-000000000001', '+15550100201', '{"intent": "greet", "direction": "in"}'),
+    ('reply',          '0a700000-0000-4000-8000-000000000001', '+15550100201', '{"intent": "request_photos", "direction": "in"}'),
+    ('reply',          '0a700000-0000-4000-8000-000000000002', '+15550100101', '{"intent": "provide_seller_details", "direction": "in"}'),
+    ('reply',          '0a700000-0000-4000-8000-000000000003', '+15550100202', '{"intent": "share_location", "direction": "in"}'),
+    ('photo_sent',     '0a700000-0000-4000-8000-000000000001', '+15550100201', '{"vehicle_id": "b2000000-0000-4000-8000-000000000001", "count": 3}'),
+    ('photo_sent',     NULL, NULL, '{"vehicle_id": "b2000000-0000-4000-8000-000000000002", "count": 3}'),
+    ('seller_request', '0a700000-0000-4000-8000-000000000002', '+15550100101', '{"seller_request_id": "d4000000-0000-4000-8000-000000000001"}'),
+    ('group_join',     '0a700000-0000-4000-8000-000000000003', '+15550100202', '{"member_id": "e5000000-0000-4000-8000-000000000002"}'),
+    ('followup_sent',  '0b800000-0000-4000-8000-000000000007', '+15550100201', '{"template": "photo_request_followup", "follow_up_id": "0b800000-0000-4000-8000-000000000007"}'),
+    ('followup_sent',  '0b800000-0000-4000-8000-000000000008', '+15550100202', '{"template": "location_followup", "follow_up_id": "0b800000-0000-4000-8000-000000000008"}')
+ON CONFLICT DO NOTHING;
+
+-- Keep BIGSERIAL sequences ahead of explicitly seeded ids
+SELECT setval(pg_get_serial_sequence('message_events', 'id'),
+              GREATEST((SELECT MAX(id) FROM message_events), 1));
+SELECT setval(pg_get_serial_sequence('kpi_events', 'id'),
+              GREATEST((SELECT MAX(id) FROM kpi_events), 1));

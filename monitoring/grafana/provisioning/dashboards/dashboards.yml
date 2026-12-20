@@ -1,0 +1,14 @@
+# Grafana dashboard provisioning: auto-load dashboards from the mounted
+# /var/lib/grafana/dashboards folder (see docker-compose.yml grafana service).
+apiVersion: 1
+
+providers:
+  - name: truckdede
+    orgId: 1
+    folder: ""
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards

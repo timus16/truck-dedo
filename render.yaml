@@ -1,0 +1,237 @@
+# =============================================================================
+# Truck Dede - Render.com blueprint (PRIMARY host).
+# Deploy: Render dashboard -> New -> Blueprint -> pick this repo.
+#
+# FREE-TIER CAVEATS (plan: free everywhere):
+#   * Web services spin down after ~15 min idle; first request after idle is a
+#     slow cold start (often 30-60s+ for Python images). Acceptable for demo
+#     traffic, not for a chatty production bot.
+#   * The free Postgres instance expires after 30 days (then must be recreated
+#     and restored from backup). Take pg_dump regularly (see Makefile seed).
+#   * NO GPUs on any Render plan -> the vllm service from docker-compose does
+#     NOT run here. Use llm-service with LLM_BACKEND=stub, or point
+#     VLLM_BASE_URL / an OpenAI-compatible endpoint at an external provider.
+#   * Celery worker/beat (scheduler-worker, scheduler-beat) CANNOT run as
+#     Render web services on the free tier - run them on another host (Fly.io,
+#     a small VPS, or locally against the public DB URL) or use a paid Render
+#     background worker.
+#   * Render cron jobs / scheduled tasks are a PAID feature - schedule the
+#     Celery beat elsewhere.
+#
+# INTERNAL SERVICE URLS: docker-compose wires services via container names
+# (http://llm-service:8000 etc). On Render each service gets its own public
+# URL (e.g. https://truck-dede-llm-service.onrender.com) - rewrite every
+# *_URL / VLLM_BASE_URL env var below to the real deployed URLs once the
+# blueprint has created all services. Values here are placeholders.
+# =============================================================================
+
+databases:
+  # Managed Postgres for the marketplace data. Free plan expires after 30 days.
+  - name: truck-dede-db
+    databaseName: truckdedo
+    user: truckdedo
+    plan: free
+
+services:
+  # -------------------------------------------------------------------------
+  # WhatsApp Cloud API gateway - the public webhook endpoint.
+  # -------------------------------------------------------------------------
+  - type: web
+    name: truck-dede-whatsapp-gateway
+    runtime: docker
+    dockerfilePath: ./rasa/Dockerfile.whatsapp-gateway
+    dockerContext: .
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    envVars:
+      # Secrets: sync: false means "fill in the Render dashboard, never commit".
+      - key: SECRET_KEY
+        sync: false
+      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: POSTHOG_API_KEY
+        sync: false
+      # Rewritten to deployed Render URLs (see caveat block above).
+      - key: DATABASE_URL
+        fromDatabase:
+          name: truck-dede-db
+          property: connectionString
+      - key: RASA_URL
+        value: https://truck-dede-rasa.onrender.com
+      - key: LLM_SERVICE_URL
+        value: https://truck-dede-llm-service.onrender.com
+      - key: IMAGE_SERVICE_URL
+        value: https://truck-dede-image-service.onrender.com
+      - key: MCP_SERVER_URL
+        value: https://truck-dede-mcp-server.onrender.com
+      - key: RAG_SERVICE_URL
+        value: https://truck-dede-rag-service.onrender.com
+      - key: WHATSAPP_GRAPH_VERSION
+        value: v21.0
+      - key: LOG_LEVEL
+        value: INFO
+
+  # -------------------------------------------------------------------------
+  # image-service - photo intake / classification.
+  # -------------------------------------------------------------------------
+  - type: web
+    name: truck-dede-image-service
+    runtime: docker
+    dockerfilePath: ./image-service/Dockerfile
+    dockerContext: .
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    envVars:
+      - key: SECRET_KEY
+        sync: false
+      - key: POSTHOG_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: truck-dede-db
+          property: connectionString
+      - key: MCP_SERVER_URL
+        value: https://truck-dede-mcp-server.onrender.com
+      - key: LOG_LEVEL
+        value: INFO
+
+  # -------------------------------------------------------------------------
+  # mcp-server - marketplace tools for the LLM layer.
+  # -------------------------------------------------------------------------
+  - type: web
+    name: truck-dede-mcp-server
+    runtime: docker
+    dockerfilePath: ./mcp-server/Dockerfile
+    dockerContext: .
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    envVars:
+      - key: SECRET_KEY
+        sync: false
+      - key: POSTHOG_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: truck-dede-db
+          property: connectionString
+      - key: LLM_SERVICE_URL
+        value: https://truck-dede-llm-service.onrender.com
+      - key: LOG_LEVEL
+        value: INFO
+
+  # -------------------------------------------------------------------------
+  # llm-service - LLM abstraction. No GPU on Render free tier, so the default
+  # backend is stub; swap to an external OpenAI-compatible endpoint when ready.
+  # -------------------------------------------------------------------------
+  - type: web
+    name: truck-dede-llm-service
+    runtime: docker
+    dockerfilePath: ./llm-service/Dockerfile
+    dockerContext: .
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    envVars:
+      - key: SECRET_KEY
+        sync: false
+      - key: POSTHOG_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: truck-dede-db
+          property: connectionString
+      # stub = no keys, no GPU. Options: openai | vllm | stub.
+      - key: LLM_BACKEND
+        value: stub
+      - key: LOG_LEVEL
+        value: INFO
+
+  # -------------------------------------------------------------------------
+  # rag-service - FAISS retrieval. NOTE: the free plan has ephemeral disk, so
+  # the FAISS index does NOT survive redeploys - re-run ingestion (or point
+  # FAISS_INDEX_PATH at a mounted disk on a paid plan).
+  #
+  # RAM NOTE: rag-service fits the 512 MB free instance ONLY with the
+  # HashEncoder (torch-free hashed n-grams). If you build the FAISS index with
+  # sentence-transformers embeddings, the serving process must use the SAME
+  # encoder - and that (torch) will not fit 512 MB; use a paid instance then.
+  # -------------------------------------------------------------------------
+  - type: web
+    name: truck-dede-rag-service
+    runtime: docker
+    dockerfilePath: ./rag/Dockerfile
+    dockerContext: .
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    envVars:
+      - key: SECRET_KEY
+        sync: false
+      - key: POSTHOG_API_KEY
+        sync: false
+      - key: INGEST_TOKEN
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: truck-dede-db
+          property: connectionString
+      - key: LLM_SERVICE_URL
+        value: https://truck-dede-llm-service.onrender.com
+      - key: RAG_BACKEND
+        value: faiss
+      - key: EMBEDDING_MODEL
+        value: sentence-transformers/all-MiniLM-L6-v2
+      - key: FAISS_INDEX_PATH
+        value: data/faiss
+      - key: LOG_LEVEL
+        value: INFO
+
+  # -------------------------------------------------------------------------
+  # rasa - conversational AI. Cold starts on the free tier are slow (model
+  # load); keep expectations realistic. Action server runs in the same image.
+  #
+  # RAM NOTE: a Rasa OSS 3.x stack needs ~1-2 GB RAM, which EXCEEDS the Render
+  # free tier's 512 MB. Options: run rasa on a small VPS or a Fly machine,
+  # reduce DIET epochs / pipeline complexity in rasa/config.yml, or use the
+  # gateway+stub path (whatsapp-gateway + llm-service with LLM_BACKEND=stub)
+  # without the Rasa NLU service.
+  #
+  # NO healthCheckPath here on purpose: Rasa OSS 3.x has no /health endpoint
+  # (its root / returns a small JSON status). Render's default health check
+  # path is /, which Rasa does serve, so we simply omit the override.
+  # -------------------------------------------------------------------------
+  - type: web
+    name: truck-dede-rasa
+    runtime: docker
+    dockerfilePath: ./rasa/Dockerfile
+    dockerContext: .
+    plan: free
+    region: oregon
+    envVars:
+      - key: SECRET_KEY
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: truck-dede-db
+          property: connectionString
+      - key: LLM_SERVICE_URL
+        value: https://truck-dede-llm-service.onrender.com
+      # Custom actions call these directly (image pick, seller/transport/location
+      # tools, RAG answers) - the compose-internal defaults would be wrong here.
+      - key: IMAGE_SERVICE_URL
+        value: https://truck-dede-image-service.onrender.com
+      - key: MCP_SERVER_URL
+        value: https://truck-dede-mcp-server.onrender.com
+      - key: RAG_SERVICE_URL
+        value: https://truck-dede-rag-service.onrender.com
+      - key: LOG_LEVEL
+        value: INFO

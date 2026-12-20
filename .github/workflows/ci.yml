@@ -1,0 +1,158 @@
+# =============================================================================
+# GitHub Actions CI for Truck Dede.
+#
+# Jobs:
+#   lint         - ruff over all Python packages
+#   test         - pytest (heavy-ML tests self-skip when deps absent)
+#   docker-build - builds every service Dockerfile from the repo root
+#   deploy       - Render deploy hook (preferred) or Fly.io, main branch only
+# =============================================================================
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Lint: ruff check across every Python package in the repo.
+  # ---------------------------------------------------------------------------
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install ruff
+        run: pip install ruff
+
+      - name: Ruff check
+        run: >
+          ruff check
+          shared
+          image-service
+          mcp-server
+          llm-service
+          rag
+          scheduler
+          rasa/actions
+          rasa/whatsapp_gateway
+          tests
+          load
+          scripts
+
+  # ---------------------------------------------------------------------------
+  # Test: lightweight dependency set only. Tests that require heavy ML deps
+  # (torch / faiss / haystack / rasa) auto-skip when those deps are absent,
+  # so CI stays fast without installing gigabytes of wheels.
+  # ---------------------------------------------------------------------------
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install shared package
+        run: pip install -e ./shared
+
+      - name: Install test dependencies
+        # Light deps only; heavy-ML tests self-skip when deps absent.
+        run: >
+          pip install
+          pytest
+          fastapi
+          uvicorn
+          httpx
+          pyyaml
+          sqlalchemy
+          pydantic-settings
+          prometheus-client
+          celery
+          rasa-sdk
+          mcp
+
+      - name: Run pytest
+        # tests requiring torch/faiss/haystack/rasa auto-skip when deps absent.
+        run: >
+          pytest
+          shared/tests
+          image-service/tests
+          mcp-server/tests
+          llm-service/tests
+          rag/tests
+          scheduler/tests
+          rasa/tests
+          tests
+          -q
+
+  # ---------------------------------------------------------------------------
+  # Docker build: every service builds from the repo root with its own
+  # Dockerfile. This catches Dockerfile/context breakage on every PR.
+  # ---------------------------------------------------------------------------
+  docker-build:
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: rasa
+            dockerfile: rasa/Dockerfile
+          - service: whatsapp-gateway
+            dockerfile: rasa/Dockerfile.whatsapp-gateway
+          - service: image-service
+            dockerfile: image-service/Dockerfile
+          - service: mcp-server
+            dockerfile: mcp-server/Dockerfile
+          - service: llm-service
+            dockerfile: llm-service/Dockerfile
+          - service: rag
+            dockerfile: rag/Dockerfile
+          - service: scheduler
+            dockerfile: scheduler/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build ${{ matrix.service }}
+        run: docker build -f ${{ matrix.dockerfile }} -t truckdedo/${{ matrix.service }}:ci .
+
+  # ---------------------------------------------------------------------------
+  # Deploy: main branch only. Prefers the Render deploy hook (free tier
+  # friendly); falls back to Fly.io if FLY_API_TOKEN is set. If neither
+  # secret exists, the job is a no-op.
+  # ---------------------------------------------------------------------------
+  deploy:
+    runs-on: ubuntu-latest
+    needs: [lint, test, docker-build]
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Deploy via Render hook
+        if: secrets.RENDER_DEPLOY_HOOK_URL != ''
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
+
+      - name: Deploy via Fly.io
+        if: secrets.RENDER_DEPLOY_HOOK_URL == '' && secrets.FLY_API_TOKEN != ''
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          curl -fsSL https://fly.io/install.sh | sh
+          export FLYCTL_INSTALL="$HOME/.fly"
+          export PATH="$FLYCTL_INSTALL/bin:$PATH"
+          flyctl deploy
+
+      - name: No deploy secret configured
+        if: secrets.RENDER_DEPLOY_HOOK_URL == '' && secrets.FLY_API_TOKEN == ''
+        run: |
+          echo "No deploy secret configured; skipping (set RENDER_DEPLOY_HOOK_URL or FLY_API_TOKEN in repo secrets)"
+          exit 0

@@ -1,0 +1,5 @@
+celery>=5.3
+sqlalchemy>=2.0
+psycopg[binary]
+httpx
+pydantic-settings

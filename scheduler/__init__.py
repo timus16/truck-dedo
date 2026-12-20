@@ -1,0 +1,1 @@
+"""Truck Dede scheduler package: Celery worker + beat for follow-ups and KPI rollups."""

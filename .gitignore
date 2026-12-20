@@ -1,0 +1,46 @@
+# --- Python ------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# --- Secrets / local env -------------------------------------------------------
+.env
+.env.*
+!.env.example
+
+# --- Data & model artifacts ----------------------------------------------------
+data/faiss/
+models/
+*.pt
+*.bin
+*.onnx
+*.faiss
+
+# --- Local service data (generated at runtime) --------------------------------
+postgres-data/
+metabase-data/
+prometheus-data/
+grafana-data/
+celerybeat-schedule
+celerybeat-schedule.db
+
+# --- Editor / OS ---------------------------------------------------------------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Kilo: skills are machine-local; other .kilo config stays tracked ---------
+.kilo/skills/

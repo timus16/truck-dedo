@@ -1,0 +1,1 @@
+"""Truck Dede MCP server package (FastMCP tools + REST mirror)."""

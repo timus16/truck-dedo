@@ -1,0 +1,15 @@
+{
+  "$schema": "https://app.kilo.ai/config.json",
+  "plugin": [
+    "git:github.com/Kilo-Org/kilo-marketplace-test-plugin"
+  ],
+  "mcp": {
+    "time": {
+      "type": "local",
+      "command": [
+        "uvx",
+        "mcp-server-time"
+      ]
+    }
+  }
+}

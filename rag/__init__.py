@@ -1,0 +1,1 @@
+"""rag-service package. Imports are kept lazy: importing rag.app must not pull torch."""
