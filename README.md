@@ -5,8 +5,9 @@ ask about trucks, sellers submit listing requests, drivers join a transport grou
 operators track KPIs - all through WhatsApp. A FastAPI gateway receives Meta Cloud API
 webhooks and forwards messages to a Rasa conversational stack whose custom actions call
 microservices for photo selection (image-service), marketplace tools (mcp-server),
-retrieval-augmented Q&A (rag-service + FAISS) and text generation (llm-service with a
-deterministic stub backend by default, or vLLM/OpenAI-compatible endpoints). PostgreSQL is
+retrieval-augmented Q&A (rag-service + FAISS, with remote embeddings by default) and text
+generation (llm-service: NVIDIA NIM remote by default when LLM_API_KEY is set, else a
+deterministic stub; local vLLM is opt-in). PostgreSQL is
 the datastore *and* the Celery broker; Metabase + Grafana/Prometheus provide BI and
 metrics. The whole stack runs locally with one `docker compose up`.
 
@@ -69,8 +70,8 @@ straight through the shared `WhatsAppClient`; every service exposes `/health` + 
 | rasa | 5005 | Rasa OSS 3.x NLU + dialogue policies; custom action server runs in the same image | `rasa/Dockerfile` |
 | image-service | 8001 | `POST /select_image` - pick vehicle photos/captions/prices; `GET /vehicles` | `image-service/Dockerfile` |
 | mcp-server | 8002 | MCP tools + plain-REST mirror `POST /tools/{name}` (vehicle info/photos, seller requests, transport group, location) | `mcp-server/Dockerfile` |
-| llm-service | 8000 | `POST /generate` - `LLM_BACKEND=stub` (default) / `openai` / `vllm` | `llm-service/Dockerfile` |
-| rag-service | 8004 | FAISS retrieval: `/search`, `/ask`, token-guarded `/ingest` | `rag/Dockerfile` |
+| llm-service | 8000 | `POST /generate` - `LLM_BACKEND=auto` (NVIDIA NIM remote when `LLM_API_KEY` set, else stub) / `remote` / `vllm` / `stub` | `llm-service/Dockerfile` |
+| rag-service | 8004 | Retrieval: `/search`, `/ask`, token-guarded `/ingest`; remote embeddings, keyword, or local (`EMBEDDING_BACKEND`) | `rag/Dockerfile` |
 | scheduler-worker / scheduler-beat | - | Celery: `scan_follow_ups` (15 min beat), `daily_kpi_rollup` | `scheduler/Dockerfile` |
 | postgres | 5432 | Marketplace data + Celery broker; seeded by `db/init.sql` on first boot | `postgres:16-alpine` |
 | metabase | 3000 | KPI dashboards over Postgres (see `metabase/README.md`) | `metabase/metabase` |
@@ -148,6 +149,34 @@ curl -X POST http://localhost:5005/webhooks/rest/webhook \
 
 ---
 
+## Lightweight mode / hosted LLM (default)
+
+No LLM or encoder runs locally by default. Chat/generation uses **NVIDIA NIM**
+(hosted, OpenAI-compatible `/v1`, free tier with monthly credits,
+`nvidia/nemotron-4-3b-instruct`); RAG uses **remote embeddings**
+(any OpenAI-compatible `/v1/embeddings`, e.g. OpenAI `text-embedding-3-small`).
+Local vLLM (GPU container) and local sentence-transformers remain opt-in.
+
+1. Get a NIM API key from https://integration.nvidia.com/ (free tier).
+2. Set in `.env` (or Render/Fly secrets):
+   - `LLM_API_KEY=<nim-key>`
+   - `LLM_MODEL=nvidia/nemotron-4-3b-instruct` (verify the exact id in the NIM catalog; set it if different)
+   - `LLM_BACKEND=auto` (default) - uses NIM when `LLM_API_KEY` is set, else stub.
+   - `EMBEDDINGS_API_KEY=<key>` + `EMBEDDING_MODEL=text-embedding-3-small`
+     (or your provider's embeddings model) for semantic retrieval; omit both for keyword mode.
+3. Restart/rebuild the services (`docker compose up -d --build`, or redeploy on Render).
+   The rag-service image is light (no torch); local encoders need
+   `--build-arg INSTALL_LOCAL_EMBEDDINGS=1` and ~1 GB RAM.
+
+Without any keys the stack still works: stub replies (`[stub] ` prefix) + keyword retrieval.
+`/health` on each service reports the effective backend/mode.
+
+Troubleshooting:
+- NIM 404 "model not found" -> check the model id in the NIM catalog and set `LLM_MODEL`.
+- Embeddings 401/403 -> check `EMBEDDINGS_API_KEY` / `EMBEDDINGS_URL` for that provider.
+- RAG returns keyword-ish results -> you are in keyword mode (no `EMBEDDINGS_API_KEY`); set it for semantic retrieval.
+- Load: hosted free tiers add ~200-800 ms+ per generation and rate limits; llm-service retries once then falls back to stub (`backend: "stub(fallback)"`).
+
 ## Testing
 
 ```bash
@@ -217,9 +246,11 @@ Template: [.env.example](.env.example).
 | `LOG_LEVEL` | no | default `INFO` |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | compose only | Feed the local postgres container |
 | `RASA_URL`, `IMAGE_SERVICE_URL`, `MCP_SERVER_URL`, `LLM_SERVICE_URL`, `RAG_SERVICE_URL`, `WHATSAPP_GATEWAY_URL` | no | Compose defaults are container-name URLs; rewrite for PaaS |
-| `LLM_BACKEND` | no | `stub` (default) / `openai` / `vllm` |
-| `VLLM_BASE_URL`, `VLLM_MODEL` | if `vllm`/`openai` | Point at an OpenAI-compatible endpoint |
-| `EMBEDDING_MODEL`, `FAISS_INDEX_PATH`, `RAG_BACKEND` | no | RAG tuning; index must match the serving encoder |
+| `LLM_BACKEND` | no | `auto` (default: NIM remote when `LLM_API_KEY` set, else stub) / `remote` / `vllm` / `stub` |
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | if remote/auto with key | NIM default `https://integrate.api.nvidia.com/v1`, model `nvidia/nemotron-4-3b-instruct` (verify in catalog); key is a secret |
+| `VLLM_BASE_URL`, `VLLM_MODEL` | if `vllm` | Point at an OpenAI-compatible endpoint (local vLLM / external) |
+| `EMBEDDING_BACKEND`, `EMBEDDINGS_URL`, `EMBEDDINGS_API_KEY`, `EMBEDDING_MODEL` | if remote/auto with key | `auto` = remote `/v1/embeddings` when key set, else keyword; `EMBEDDING_MODEL` defaults to remote `text-embedding-3-small` (use a sentence-transformers id for `local`) |
+| `FAISS_INDEX_PATH`, `RAG_BACKEND` | no | RAG tuning; index must match the serving encoder |
 | `INGEST_TOKEN` | recommended | Guards rag-service `/ingest` (`X-Ingest-Token` header) |
 | `POSTHOG_API_KEY`, `POSTHOG_HOST` | no | Empty key = analytics no-op |
 | `RENDER_DEPLOY_HOOK_URL`, `FLY_API_TOKEN` | CI only | Deploy hooks / Fly token |
@@ -232,13 +263,20 @@ Template: [.env.example](.env.example).
 - **Cold starts / slow first reply (Render free):** services spin down after ~15 min idle;
   the first request can take 30-60 s. Expected on the free tier - keep expectations
   realistic or move Rasa to an always-on small machine.
-- **`[stub]` prefix on llm-service answers:** `LLM_BACKEND=stub` (the default) returns
-  deterministic templated text so the stack runs with no keys/GPU. Set `LLM_BACKEND=openai`
-  or `vllm` + `VLLM_BASE_URL`/`VLLM_MODEL` for real generation.
-- **rag-service 503 "index not built":** the FAISS index does not exist yet - run
+- **`[stub]` prefix on llm-service answers:** `LLM_BACKEND=auto` falls back to the stub when
+  `LLM_API_KEY` is unset (or the provider is rate-limited/erroring after one retry), returning
+  deterministic templated text so the stack runs with no keys/GPU. Set `LLM_API_KEY` for NVIDIA
+  NIM, or `LLM_BACKEND=vllm` + `VLLM_BASE_URL`/`VLLM_MODEL` for local generation. Watch for
+  `backend: "stub(fallback)"` as the availability signal.
+- **rag-service 503 "index not built":** vector mode with no FAISS index - run
   `make ingest` (or `curl -X POST -H "X-Ingest-Token: $INGEST_TOKEN"
-  http://localhost:8004/ingest`). On Render free the index is on ephemeral disk and is
-  lost on redeploy - re-ingest after each deploy.
+  http://localhost:8004/ingest`). In keyword mode `/search` and `/ask` work without an index.
+  On Render free the index is on ephemeral disk and is lost on redeploy - re-ingest after each deploy.
+- **rag-service looks keyword-ish / low-quality retrieval:** you are in keyword mode (no
+  `EMBEDDINGS_API_KEY`). Set `EMBEDDINGS_API_KEY` (+ `EMBEDDING_MODEL`) for semantic retrieval,
+  or `EMBEDDING_BACKEND=local` with the opt-in local build (~1 GB).
+- **NIM model 404 / embeddings 401:** verify `LLM_MODEL` in the NIM catalog and
+  `EMBEDDINGS_API_KEY`/`EMBEDDINGS_URL` for your embeddings provider.
 - **Celery broker:** there is no Redis - the broker is PostgreSQL (SQLAlchemy transport).
   If `scan_follow_ups` never fires, check `scheduler-worker`/`scheduler-beat` logs and that
   both point at the same `DATABASE_URL`.

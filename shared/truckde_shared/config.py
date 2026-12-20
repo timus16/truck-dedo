@@ -31,10 +31,22 @@ class Settings(BaseSettings):
     whatsapp_gateway_url: str = "http://whatsapp-gateway:8003"
 
     # LLM backends
-    llm_backend: str = "stub"
+    # "auto" prefers a remote OpenAI-compatible endpoint (default NVIDIA NIM)
+    # when LLM_API_KEY is set, otherwise falls back to the deterministic stub.
+    llm_backend: str = "auto"
+    llm_base_url: str = "https://integrate.api.nvidia.com/v1"
+    llm_api_key: str = ""
+    llm_model: str = "nvidia/nemotron-4-3b-instruct"
+    # Local vLLM (GPU container) - opt-in only, used when LLM_BACKEND=vllm.
     vllm_base_url: str = "http://vllm:8000/v1"
     vllm_model: str = "nvidia/Nemotron-4-3B-Instruct"
-    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    # Remote embeddings (OpenAI-compatible /v1/embeddings, default OpenAI
+    # text-embedding-3-small). The local sentence-transformers model is still
+    # available via EMBEDDING_BACKEND=local.
+    embedding_model: str = "text-embedding-3-small"
+    embeddings_url: str = "https://api.openai.com/v1"
+    embeddings_api_key: str = ""
+    embedding_backend: str = "auto"  # auto|remote|local|keyword
     faiss_index_path: str = "data/faiss"
     rag_backend: str = "faiss"
     ingest_token: str = ""

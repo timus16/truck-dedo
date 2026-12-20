@@ -1,7 +1,24 @@
-"""LLM backends for llm-service: a deterministic stub and an OpenAI-compatible vLLM client."""
+"""LLM backends for llm-service.
+
+Backends:
+  * StubBackend - deterministic, dependency-free replies ("[stub] " prefix).
+  * OpenAICompatibleBackend - OpenAI-compatible /chat/completions client used
+    for the remote endpoint (default NVIDIA NIM / OpenAI) and for local vLLM.
+    Retries once on 429/5xx/connect/timeout with a short backoff, then falls
+    back to the stub and reports ``stub(fallback)``.
+  * VllmBackend - subclass of OpenAICompatibleBackend for local vLLM (name "vllm").
+
+get_backend(settings) implements the resolution policy:
+  stub  -> StubBackend
+  vllm  -> VllmBackend (local GPU, no auth)
+  remote-> OpenAICompatibleBackend when LLM_API_KEY set, else StubBackend (warn)
+  auto  -> OpenAICompatibleBackend when LLM_API_KEY set, else StubBackend (hint)
+  any other value -> StubBackend (warn)
+"""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from typing import Protocol
@@ -12,6 +29,8 @@ from truckde_shared.config import Settings
 logger = logging.getLogger(__name__)
 
 STUB_MARKER = "[stub] "
+HTTP_TIMEOUT = 60.0
+RETRY_BACKOFF_SECONDS = 1.0
 
 
 @dataclass(frozen=True)
@@ -75,8 +94,7 @@ class StubBackend:
         if len(question) > 160:
             question = question[:157] + "..."
         lines = [
-            STUB_MARKER
-            + "Truck Dede is running in deterministic stub mode (no LLM configured).",
+            STUB_MARKER + "Truck Dede is running in deterministic stub mode (no LLM configured).",
             f'You asked: "{question}"',
         ]
         if hits:
@@ -91,33 +109,46 @@ class StubBackend:
                 note = note[:97] + "..."
             lines.append(f"System context noted: {note}")
         lines.append(
-            "Tip: on a GPU host set LLM_BACKEND=vllm and VLLM_BASE_URL for full generative answers."
+            "Tip: set LLM_API_KEY for NVIDIA Nemotron-4-3B-Instruct, or "
+            "LLM_BACKEND=vllm + VLLM_BASE_URL on a GPU host, for real generation."
         )
         return GenerateResult(text="\n".join(lines), backend=self.name)
 
 
-class VllmBackend:
-    """OpenAI-compatible chat-completions backend (vLLM, TGI, or any proxy).
+class OpenAICompatibleBackend:
+    """OpenAI-compatible chat-completions backend (NIM, OpenAI, vLLM, TGI, proxy).
 
-    Posts to ``{base_url}/chat/completions`` with a 60s timeout. On ANY error
-    (connection, timeout, non-2xx status, malformed response) it logs a warning
-    and falls back to :class:`StubBackend`, reporting backend ``stub(fallback)``.
+    Posts to ``{base_url}/chat/completions`` with a 60s timeout and an optional
+    ``Authorization: Bearer <api_key>`` header (omitted when the key is empty).
+    Retries once on 429/5xx/ConnectError/Timeout with ``backoff`` seconds
+    between attempts, then falls back to :class:`StubBackend` reporting
+    ``stub(fallback)`` so the service never hard-fails.
     """
 
-    name = "vllm"
+    name = "remote"
 
     def __init__(
         self,
         base_url: str,
+        api_key: str,
         model: str,
-        timeout: float = 60.0,
+        timeout: float = HTTP_TIMEOUT,
         client: httpx.AsyncClient | None = None,
+        backoff: float | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
+        self.api_key = api_key or ""
         self.model = model
         self.timeout = timeout
         self._client = client
         self._fallback = StubBackend()
+        self._backoff = RETRY_BACKOFF_SECONDS if backoff is None else backoff
+
+    def _headers(self) -> dict[str, str]:
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        return headers
 
     async def _chat_completion(
         self,
@@ -132,15 +163,19 @@ class VllmBackend:
             "temperature": temperature,
             "stream": False,
         }
+        url = f"{self.base_url}/chat/completions"
         client = self._client
         owns_client = client is None
         if owns_client:
             client = httpx.AsyncClient(timeout=self.timeout)
         try:
-            response = await client.post(
-                f"{self.base_url}/chat/completions", json=payload
-            )
-            response.raise_for_status()
+            response = await client.post(url, json=payload, headers=self._headers())
+            if response.status_code >= 400:
+                raise httpx.HTTPStatusError(
+                    f"HTTP {response.status_code}",
+                    request=httpx.Request("POST", url),
+                    response=httpx.Response(response.status_code),
+                )
             data = response.json()
             content = data["choices"][0]["message"]["content"]
             if not isinstance(content, str):
@@ -157,33 +192,110 @@ class VllmBackend:
         max_tokens: int,
         temperature: float,
     ) -> GenerateResult:
-        """Call the OpenAI-compatible endpoint; fall back to the stub on error."""
+        """Call the endpoint with one retry on transient errors, then stub fallback."""
         messages: list[dict[str, str]] = []
         if system:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
-        try:
-            text = await self._chat_completion(messages, max_tokens, temperature)
-        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
-            logger.warning("vLLM backend failed (%s); falling back to stub", exc)
-            fallback = await self._fallback.generate(
-                prompt, system, max_tokens, temperature
-            )
-            return GenerateResult(text=fallback.text, backend="stub(fallback)")
-        return GenerateResult(text=text, backend=self.name)
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            try:
+                text = await self._chat_completion(messages, max_tokens, temperature)
+                return GenerateResult(text=text, backend=self.name)
+            except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+                last_exc = exc
+                if not _is_retryable(exc) or attempt >= 1:
+                    break
+                logger.warning(
+                    "LLM call failed (%s); retrying in %.1fs", exc, self._backoff
+                )
+                await asyncio.sleep(self._backoff)
+        logger.warning("LLM backend %s failed (%s); falling back to stub", self.name, last_exc)
+        fallback = await self._fallback.generate(prompt, system, max_tokens, temperature)
+        return GenerateResult(text=fallback.text, backend="stub(fallback)")
+
+
+class VllmBackend(OpenAICompatibleBackend):
+    """Local vLLM (or any OpenAI-compatible endpoint) backend.
+
+    Thin subclass naming the backend "vllm"; talks to the same
+    ``/chat/completions`` protocol with no auth by default.
+    """
+
+    name = "vllm"
+
+    def __init__(
+        self,
+        base_url: str,
+        model: str,
+        timeout: float = HTTP_TIMEOUT,
+        client: httpx.AsyncClient | None = None,
+        backoff: float | None = None,
+    ) -> None:
+        super().__init__(
+            base_url=base_url,
+            api_key="",
+            model=model,
+            timeout=timeout,
+            client=client,
+            backoff=backoff,
+        )
+
+
+def _is_retryable(exc: Exception) -> bool:
+    if isinstance(exc, httpx.ConnectError):
+        return True
+    if isinstance(exc, httpx.TimeoutException):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        return status == 429 or 500 <= status < 600
+    return False
+
+
+def resolve_llm_backend_name(settings: Settings) -> str:
+    """Return the EFFECTIVE backend name: "remote", "vllm", or "stub"."""
+    selected = (settings.llm_backend or "auto").strip().lower()
+    if selected == "vllm":
+        return "vllm"
+    if selected == "stub":
+        return "stub"
+    if selected in ("remote", "auto"):
+        return "remote" if settings.llm_api_key else "stub"
+    logger.warning("Unknown LLM_BACKEND %r; using stub", settings.llm_backend)
+    return "stub"
 
 
 def get_backend(settings: Settings) -> Backend:
-    """Build the backend selected by ``settings.llm_backend`` ("stub" or "vllm").
+    """Build the backend selected by ``settings.llm_backend``.
 
-    Unknown values log a warning and resolve to the stub so the stack always
-    stays functional.
+    Resolution (see module docstring): remote when a key is present, vLLM when
+    explicitly selected, stub otherwise (including missing keys / unknown
+    values) so the stack always stays functional.
     """
-    selected = (settings.llm_backend or "stub").strip().lower()
+    selected = (settings.llm_backend or "auto").strip().lower()
     if selected == "vllm":
         return VllmBackend(
             base_url=settings.vllm_base_url, model=settings.vllm_model
         )
-    if selected != "stub":
-        logger.warning("Unknown LLM_BACKEND %r; using stub", settings.llm_backend)
+    if selected == "stub":
+        return StubBackend()
+    if selected in ("remote", "auto"):
+        if settings.llm_api_key:
+            return OpenAICompatibleBackend(
+                base_url=settings.llm_base_url,
+                api_key=settings.llm_api_key,
+                model=settings.llm_model,
+            )
+        if selected == "remote":
+            logger.warning(
+                "LLM_BACKEND=remote but LLM_API_KEY is empty; using stub replies"
+            )
+        else:
+            logger.info(
+                "LLM_API_KEY not set - using stub replies; "
+                "set LLM_API_KEY for NVIDIA Nemotron-4-3B-Instruct"
+            )
+        return StubBackend()
+    logger.warning("Unknown LLM_BACKEND %r; using stub", settings.llm_backend)
     return StubBackend()

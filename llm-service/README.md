@@ -10,26 +10,29 @@ with no GPU and no API keys.
 
 | Backend | When | Behaviour |
 |---|---|---|
-| `stub` (default) | No GPU, no keys — Render/Fly free tiers, local dev | Deterministic, pure-Python templated replies. Inspects the prompt for keywords (truck, vehicle, price, loan, sell, buy, group, location) and returns a helpful canned answer. Every reply starts with `[stub] ` so callers can detect stub mode. No randomness: identical input always yields identical output. |
+| `remote` / `auto` (default when key set) | Hosted OpenAI-compatible endpoint (default NVIDIA NIM, free tier) or any `/v1/chat/completions` server | Async `httpx` POST to `{LLM_BASE_URL}/chat/completions` (60s timeout) with `Authorization: Bearer <LLM_API_KEY>`, model `LLM_MODEL`. Retries once on 429/5xx/connect errors with ~1s backoff, then falls back to stub (`stub(fallback)`). With `LLM_BACKEND=auto` and no key, resolves to stub. |
+| `stub` (default fallback) | No key / auto without key / explicit stub — free tiers, local dev | Deterministic, pure-Python templated replies. Inspects the prompt for keywords (truck, vehicle, price, loan, sell, buy, group, location) and returns a helpful canned answer. Every reply starts with `[stub] ` so callers can detect stub mode. No randomness: identical input always yields identical output. |
 | `vllm` | GPU host (compose `gpu` profile) or any OpenAI-compatible endpoint | Async `httpx` POST to `{VLLM_BASE_URL}/chat/completions` (60s timeout), model from `VLLM_MODEL`. |
 | `stub(fallback)` | Reported by `/generate` when the vLLM backend errored | Any vLLM failure (connection, timeout, non-2xx, malformed response) is logged as a warning and the stub answers instead, so chat never breaks. The response `backend` field tells you which happened. |
 
-`LLM_BACKEND` accepts `stub` or `vllm`; anything unknown logs a warning and
-resolves to `stub`.
+`LLM_BACKEND` accepts `auto` (default; remote NIM when `LLM_API_KEY` is set, else stub), `remote` (requires the key), `vllm` (local GPU), or `stub`. Any unknown value logs a warning and resolves to `stub`. `resolve_llm_backend_name(settings)` reports the effective name (`remote`/`vllm`/`stub`) for `/health`.
 
 ## Environment variables
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `LLM_BACKEND` | `stub` | `stub` or `vllm`. |
-| `VLLM_BASE_URL` | `http://vllm:8000/v1` | Base URL of any OpenAI-compatible server (must include the `/v1` prefix if the server expects it). |
-| `VLLM_MODEL` | `nvidia/Nemotron-4-3B-Instruct` | Model id sent in the chat-completions request. |
+| `LLM_BACKEND` | `auto` | `auto` (remote NIM when `LLM_API_KEY` set, else stub) / `remote` / `vllm` / `stub`. |
+| `LLM_BASE_URL` | `https://integrate.api.nvidia.com/v1` | Base URL of the OpenAI-compatible chat-completions endpoint (NIM default; any `/v1`). |
+| `LLM_API_KEY` | (empty) | Bearer token for the LLM endpoint. Blank => stub (auto/remote). Secret. |
+| `LLM_MODEL` | `nvidia/nemotron-4-3b-instruct` | Model id sent in the chat-completions request (verify in the NIM catalog). |
+| `VLLM_BASE_URL` | `http://vllm:8000/v1` | Base URL of any OpenAI-compatible server (used when `LLM_BACKEND=vllm`; include the `/v1` prefix). |
+| `VLLM_MODEL` | `nvidia/Nemotron-4-3B-Instruct` | Model id when `LLM_BACKEND=vllm`. |
 | `LOG_LEVEL` | `INFO` | Standard logging level. |
 
 ### Pointing at other OpenAI-compatible endpoints
 
-The `vllm` backend is provider-agnostic — it only speaks the OpenAI
-`/chat/completions` protocol:
+Both the `vllm` backend and the `remote`/`auto` (NIM) backend share one
+OpenAI-compatible client that only speaks the `/chat/completions` protocol:
 
 * **Self-hosted vLLM** (compose `gpu` profile): `VLLM_BASE_URL=http://vllm:8000/v1`
 * **Hugging Face TGI**: `VLLM_BASE_URL=http://tgi:8080` (TGI also serves `/chat/completions`; set `VLLM_MODEL` to the served model tag)
@@ -43,10 +46,14 @@ The `vllm` backend is provider-agnostic — it only speaks the OpenAI
 * **vLLM continuous batching**: vLLM batches requests dynamically
   (`max_num_seqs` defaults to 256), so concurrent `/generate` calls are
   multiplexed on the GPU with near-linear throughput until saturation.
-* **Why stub is the free-tier default**: Render/Fly free tiers have no GPU;
-  a 3B model needs ~6-8 GB VRAM (4-bit). The stub keeps every downstream
-  feature (RAG answers, Rasa action replies, group broadcasts) functional at
-  zero cost until a GPU host exists.
+* **Why auto/stub is the free-tier default**: Render/Fly free tiers have no GPU,
+  and a 3B model needs ~6-8 GB VRAM (4-bit) for local vLLM. The lightweight default
+  instead uses NVIDIA NIM (hosted, free tier) when `LLM_API_KEY` is set; the stub
+  keeps every downstream feature functional at zero cost with no key. NIM adds
+  ~200-800 ms+ per generation and has rate limits on the free tier - the backend
+  retries once on 429/5xx then falls back to stub (`stub(fallback)`); watch for that
+  string in `/health`/responses as your availability signal. Local vLLM remains
+  opt-in on a GPU host.
 * **Latency budget**: at ~10k LLM replies/month the average load is
   ~0.004 req/s — trivial for any backend. Even short bursts (e.g. a group
   blast) stay well within headroom; a single vLLM instance handles dozens of
@@ -62,7 +69,7 @@ Request:
 {"prompt": "price of a used tipper", "system": null, "max_tokens": 256, "temperature": 0.7}
 ```
 
-Response (`backend` is `"stub"`, `"vllm"`, or `"stub(fallback)"`):
+Response (`backend` is `"remote"`, `"vllm"`, `"stub"`, or `"stub(fallback)"` when the remote/vLLM call failed after one retry):
 
 ```json
 {"text": "[stub] Truck Dede is running in deterministic stub mode ...", "backend": "stub"}

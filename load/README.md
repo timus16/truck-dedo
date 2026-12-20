@@ -45,18 +45,22 @@ free-tier sleep/cold-start behavior.
 
 **rag-service on free tier - pick one:**
 
-1. **HashEncoder (recommended):** don't install torch/sentence-transformers in
-   the deployed image (or let the import fail) - `rag.embeddings.get_encoder()`
-   falls back to `HashEncoder` (384-dim hashed n-grams, deterministic, zero
-   deps). Retrieval quality is keyword-ish but the whole RAG path keeps working.
-2. **Accept cold starts / swapping** with sentence-transformers on a bigger
-   instance - not viable at 512 MB.
+1. **Remote embeddings (default with a key) or keyword (no key) - recommended:**
+   the light image installs no torch/sentence-transformers; `EMBEDDING_BACKEND=auto`
+   uses remote `/v1/embeddings` when `EMBEDDINGS_API_KEY` is set, else keyword
+   (lexical) retrieval. Both fit 512 MB and keep the full RAG path working
+   (`/search`, `/ask`, `/ingest` count-only in keyword mode).
+2. **Local sentence-transformers (opt-in, ~1 GB):** build with
+   `--build-arg INSTALL_LOCAL_EMBEDDINGS=1` and run on a paid instance; build the
+   index with the same encoder the serving process uses. Not viable at 512 MB.
 
-> **Encoder consistency:** a FAISS index built with sentence-transformers
-> vectors is *semantically incompatible* with HashEncoder queries (both are
-> 384-dim, so nothing errors - retrieval just returns garbage). If you switch
-> encoders, rebuild the index: `docker compose exec rag-service python -m
-> rag.ingest` (or `make ingest`).
+> **Encoder consistency:** a FAISS index built with one encoder is incompatible
+> with queries from a different encoder - retrieval returns garbage if the
+> dimensions match (e.g. HashEncoder 384 vs MiniLM 384) or raises a dimension
+> mismatch if they differ (e.g. remote `text-embedding-3-small` 1536 vs a 384-dim
+> local encoder). Always rebuild the index with the same encoder the serving
+> process uses: `docker compose exec rag-service python -m rag.ingest` (or
+> `make ingest`), or `POST /ingest` with the right `EMBEDDING_BACKEND`/key.
 
 **rasa** is the scaling bottleneck: at 1-2 GB it needs a paid Render instance
 (standard 512 MB is not enough; 1-2 GB instance recommended). Until then the
@@ -75,13 +79,25 @@ still returns 200 to Meta (no retry storm), and custom actions answer with
   user question (rag `/ask`), which is already the natural unit. The scheduler
   sends follow-ups sequentially (volume is tiny); batching them into one
   vLLM call would only matter above ~1k follow-ups/hour.
-- **Free tier:** keep `LLM_BACKEND=stub`. The stub is deterministic, instant
-  (<1 ms), and rag `/ask` falls back to its extractive answer if llm-service
-  is unreachable - the marketplace keeps working without any LLM.
-- **Real generations:** point `VLLM_BASE_URL` at a hosted OpenAI-compatible
-  endpoint (vLLM Cloud, Together, TGI, OpenAI). `VllmBackend` falls back to
-  the stub on any error and reports `backend: "stub(fallback)"` - watch for
-  that string in `/health`/responses as your availability signal.
+- **Free tier / no key:** `LLM_BACKEND=auto` with no `LLM_API_KEY` uses the stub
+  (deterministic, instant <1 ms); rag `/ask` falls back to its extractive answer if
+  llm-service is unreachable - the marketplace keeps working without any LLM. With a
+  NIM key, `auto` uses NIM (remote) instead.
+- **Real generations (remote NIM default or any OpenAI-compatible endpoint):** the
+  default `LLM_BACKEND=auto` calls NVIDIA NIM at `LLM_BASE_URL` with `LLM_MODEL` and
+  `Bearer LLM_API_KEY` (same client as `VllmBackend`). On 429/5xx/connect errors it
+  retries once with ~1s backoff, then falls back to the stub and reports
+  `backend: "stub(fallback)"` - watch for that string in `/health`/responses as your
+  availability signal. Point `LLM_BASE_URL`/`LLM_MODEL` at another provider (vLLM
+  Cloud, Together, TGI, OpenAI) if desired; local vLLM is `LLM_BACKEND=vllm`.
+- **Remote-provider latency & rate limits:** hosted free tiers add ~200-800 ms+
+  per generation and throttle (429). Under load, expect p95 to jump when the
+  provider throttles; llm-service retries once then falls back to stub, so load
+  tests stay green (no 5xx) but `backend` may show `stub(fallback)`. Keep
+  concurrency modest for free tiers (start at 4-8), and prefer batching per user
+  question as the flow already does. `bench_llm.py` targets llm-service `/generate`
+  (it does not call the provider directly), so it measures the full stack including
+  any fallback.
 
 ### bench_llm.py usage
 
@@ -157,7 +173,8 @@ Sanity-check the stack before load runs: `python scripts/smoke_test.py`
 | mcp-server `/tools/*` | **< 200 ms** | Same story: SQL-bound |
 | rag `/search` (HashEncoder) | **< 300 ms** | Embedding + FAISS flat search; with sentence-transformers add model inference (~50-200 ms CPU) |
 | rag `/ask` (stub LLM in loop) | **< 2 s** | Retrieval + stub generation; extractive fallback when llm-service is down |
-| llm-service stub `/generate` | **< 50 ms** | Deterministic Python; if you see more, something else is wrong (event loop block, cold start) |
+| llm-service stub `/generate` (auto fallback) | **< 50 ms** | Deterministic Python; used when no key or after one retry/fallback. If you see more, something else is wrong (event loop block, cold start) |
+| llm-service remote NIM `/generate` | **200-800 ms+** (free tier) + rate-limit stalls | Hosted inference; p95 spikes on 429/backoff, then stub fallback. Cold start after Render idle adds 30-60 s |
 | vLLM-backed `/generate` | first token **< 2 s** | Full completion scales with `max_tokens`; 128 tokens on a 3B 4-bit model ≈ 2-10 s on consumer GPUs |
 | Error rate | **< 1%** at design load | Gateway 5xx should be ~0 (it swallows internal errors by design); check service logs for `Failed ...` entries instead |
 

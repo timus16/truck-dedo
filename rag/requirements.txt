@@ -6,5 +6,7 @@ psycopg[binary]
 pydantic-settings
 prometheus-client
 faiss-cpu
-sentence-transformers
 haystack-ai
+# NOTE: sentence-transformers / torch are NOT installed by default (light image
+# that fits 512 MB). For the local encoder path build with
+# --build-arg INSTALL_LOCAL_EMBEDDINGS=1 or pip install -r rag/requirements-local.txt.

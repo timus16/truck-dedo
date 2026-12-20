@@ -177,3 +177,144 @@ def test_get_backend_factory_env_driven(monkeypatch: pytest.MonkeyPatch) -> None
 def test_get_backend_unknown_falls_back_to_stub(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LLM_BACKEND", "gpt5")
     assert isinstance(get_backend(Settings()), StubBackend)
+
+# --- lightweight mode: remote OpenAI-compatible (NIM) backend ---
+
+from app.backends import OpenAICompatibleBackend
+
+
+class SeqResponse:
+    """Minimal httpx.Response stand-in carrying a status code and JSON body."""
+
+    def __init__(self, status_code: int = 200, payload: dict | None = None) -> None:
+        self.status_code = status_code
+        self._payload = payload if payload is not None else {
+            "choices": [{"message": {"role": "assistant", "content": "ok"}}]
+        }
+
+    def json(self) -> dict:
+        return self._payload
+
+
+class SequenceClient:
+    """Returns queued responses/errors on successive post() calls (repeats last)."""
+
+    def __init__(self, items: list) -> None:
+        self.items = list(items)
+        self.last = items[-1] if items else None
+        self.calls: list[dict] = []
+
+    async def post(self, url: str, json: dict | None = None, headers=None, **kwargs) -> SeqResponse:
+        self.calls.append({"url": url, "json": json, "headers": headers})
+        if self.items:
+            item = self.items.pop(0)
+            self.last = item
+        else:
+            item = self.last
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    async def aclose(self) -> None:
+        pass
+
+
+def _remote_client(backend) -> TestClient:
+    app = create_app(Settings(llm_backend="remote", llm_api_key="test-key"))
+    app.state.backend = backend
+    return TestClient(app)
+
+
+def test_remote_success_posts_openai_compatible_payload() -> None:
+    fake = SequenceClient([SeqResponse(200, {"choices": [{"message": {"content": "NIM says hi."}}]})])
+    backend = OpenAICompatibleBackend(
+        base_url="https://integrate.api.nvidia.com/v1",
+        api_key="test-key",
+        model="nvidia/nemotron-4-3b-instruct",
+        client=fake,
+        backoff=0,
+    )
+    data = _remote_client(backend).post(
+        "/generate", json={"prompt": "hello", "max_tokens": 32, "temperature": 0.3}
+    ).json()
+    assert data["backend"] == "remote"
+    assert data["text"] == "NIM says hi."
+    call = fake.calls[0]
+    assert call["url"] == "https://integrate.api.nvidia.com/v1/chat/completions"
+    assert call["headers"]["Authorization"] == "Bearer test-key"
+    assert call["json"]["model"] == "nvidia/nemotron-4-3b-instruct"
+    assert call["json"]["max_tokens"] == 32
+    assert call["json"]["temperature"] == 0.3
+    assert call["json"]["messages"] == [{"role": "user", "content": "hello"}]
+
+
+def test_remote_429_then_200_retries_once() -> None:
+    fake = SequenceClient([
+        SeqResponse(429, {"error": {"message": "rate limited"}}),
+        SeqResponse(200, {"choices": [{"message": {"content": "after retry"}}]}),
+    ])
+    backend = OpenAICompatibleBackend(
+        base_url="https://integrate.api.nvidia.com/v1",
+        api_key="k",
+        model="m",
+        client=fake,
+        backoff=0,
+    )
+    data = _remote_client(backend).post("/generate", json={"prompt": "hello"}).json()
+    assert data["backend"] == "remote"
+    assert data["text"] == "after retry"
+    assert len(fake.calls) == 2
+
+
+def test_remote_500_falls_back_to_stub() -> None:
+    fake = SequenceClient([SeqResponse(500, {"error": "boom"})])
+    backend = OpenAICompatibleBackend(
+        base_url="https://integrate.api.nvidia.com/v1",
+        api_key="k",
+        model="m",
+        client=fake,
+        backoff=0,
+    )
+    data = _remote_client(backend).post("/generate", json={"prompt": "sell my truck"}).json()
+    assert data["backend"] == "stub(fallback)"
+    assert data["text"].startswith("[stub]")
+
+
+def test_remote_401_does_not_retry_and_falls_back() -> None:
+    fake = SequenceClient([SeqResponse(401, {"error": "unauthorized"})])
+    backend = OpenAICompatibleBackend(
+        base_url="https://integrate.api.nvidia.com/v1",
+        api_key="bad",
+        model="m",
+        client=fake,
+        backoff=0,
+    )
+    data = _remote_client(backend).post("/generate", json={"prompt": "hello"}).json()
+    assert data["backend"] == "stub(fallback)"
+    assert len(fake.calls) == 1  # 401 is not retryable
+
+
+def test_get_backend_auto_requires_key() -> None:
+    assert isinstance(get_backend(Settings(llm_backend="auto", llm_api_key="")), StubBackend)
+    backend = get_backend(Settings(llm_backend="auto", llm_api_key="k"))
+    assert isinstance(backend, OpenAICompatibleBackend)
+    assert backend.name == "remote"
+
+
+def test_get_backend_remote_requires_key() -> None:
+    assert isinstance(get_backend(Settings(llm_backend="remote", llm_api_key="")), StubBackend)
+    assert isinstance(get_backend(Settings(llm_backend="remote", llm_api_key="k")), OpenAICompatibleBackend)
+
+
+def test_health_reports_effective_remote_backend() -> None:
+    backend = OpenAICompatibleBackend(
+        base_url="https://integrate.api.nvidia.com/v1",
+        api_key="k",
+        model="m",
+        client=SequenceClient([SeqResponse(200, {"choices": [{"message": {"content": "hi"}}]})]),
+        backoff=0,
+    )
+    app = create_app(Settings(llm_backend="auto", llm_api_key="k"))
+    app.state.backend = backend
+    data = TestClient(app).get("/health").json()
+    assert data["backend"] == "remote"

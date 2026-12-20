@@ -1,0 +1,7 @@
+# rag-service optional LOCAL embedding-encoder dependencies (opt-in build arg).
+# The rag image installs CPU torch from the PyTorch CPU index-url and
+# sentence-transformers when built with --build-arg INSTALL_LOCAL_EMBEDDINGS=1.
+# Plain `pip install -r rag/requirements-local.txt` here would pull the default
+# (CUDA) torch build; for CPU-only prefer the Dockerfile build arg.
+torch
+sentence-transformers

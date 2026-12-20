@@ -49,6 +49,11 @@ def build_haystack_pipeline(index: FaissIndex, llm_service_url: str, encoder=Non
             from rag.embeddings import get_encoder
 
             enc = self.encoder or get_encoder(get_settings())
+            if enc is None:
+                raise RuntimeError(
+                    "haystack requires a vector encoder (remote or local); "
+                    "keyword mode is not supported by the haystack backend"
+                )
             vector = enc.encode([query])
             docs = self.index.search(vector, top_k=self.top_k)
             return {"documents": docs}

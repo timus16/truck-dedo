@@ -1,18 +1,23 @@
-"""RAG pipeline: retrieve from FAISS, then answer via llm-service.
+"""RAG pipeline: retrieve (FAISS vector or keyword), then answer via llm-service.
 
-Both search() and ask() take an engine_factory (callable returning a Session or
-engine) so tests can inject sqlite-backed engines.
+search()/ask() take an engine_factory (callable returning a Session or engine)
+so tests can inject sqlite-backed engines. Retrieval is mode-aware:
+  * an index is available AND an encoder is available -> vector FAISS search
+  * otherwise -> keyword_search (lexical, no index / encoder needed)
+ask() then prompts llm-service /generate and falls back to extractive on error.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable
 from typing import Any
 
 import httpx
 
-from rag.embeddings import get_encoder
+from rag.documents import build_documents
+from rag.embeddings import embedding_mode, get_encoder
 from rag.index import FaissIndex
 
 logger = logging.getLogger(__name__)
@@ -21,6 +26,8 @@ SYSTEM_PROMPT = (
     "You are Truck Dede, a helpful assistant for a truck and vehicle marketplace. "
     "Answer using only the provided context."
 )
+
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
 
 
 def _call_llm(llm_service_url: str, prompt: str, max_tokens: int = 300) -> str:
@@ -42,6 +49,47 @@ def _call_llm(llm_service_url: str, prompt: str, max_tokens: int = 300) -> str:
     return text
 
 
+def _query_tokens(query: str) -> list[str]:
+    return [token for token in _TOKEN_RE.findall(query.lower()) if len(token) > 2]
+
+
+def keyword_search(
+    engine_factory: Callable,
+    query: str,
+    top_k: int = 5,
+) -> list[dict[str, Any]]:
+    """Lexical search over the catalog (no FAISS index / encoder needed).
+
+    Scores each document by the fraction of query tokens (lowercase, len>2)
+    found in its text; returns the same schema as vector search:
+    [{"text", "score", "vehicle_id", "extra"}].
+    """
+    with engine_factory() as session:
+        docs = build_documents(session)
+    tokens = _query_tokens(query)
+    scored: list[tuple[float, dict[str, Any]]] = []
+    for doc in docs:
+        text = doc["text"].casefold()
+        if tokens:
+            matches = sum(1 for token in tokens if token in text)
+            score = matches / len(tokens)
+        else:
+            score = 0.0
+        scored.append((score, doc))
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    results: list[dict[str, Any]] = []
+    for score, doc in scored[:top_k]:
+        results.append(
+            {
+                "text": doc["text"],
+                "score": float(score),
+                "vehicle_id": doc["vehicle_id"],
+                "extra": doc["extra"],
+            }
+        )
+    return results
+
+
 def _retrieve(
     engine_factory: Callable,
     encoder,
@@ -53,6 +101,35 @@ def _retrieve(
     return index.search(query_vector, top_k=top_k)
 
 
+def _resolve_index(settings, index: FaissIndex | None) -> FaissIndex | None:
+    if index is not None:
+        return index
+    try:
+        loaded = FaissIndex.load(settings.faiss_index_path)
+    except Exception:  # noqa: BLE001 - optional index load; any failure means not built
+        return None
+    return loaded if loaded.size > 0 else None
+
+
+def _retrieve_mode(
+    engine_factory: Callable,
+    query: str,
+    top_k: int,
+    encoder: Any | None = None,
+    index: FaissIndex | None = None,
+) -> list[dict[str, Any]]:
+    from truckde_shared.config import get_settings
+
+    settings = get_settings()
+    if index is None and embedding_mode(settings) != "keyword":
+        index = _resolve_index(settings, None)
+    if index is not None:
+        enc = encoder or get_encoder(settings)
+        if enc is not None:
+            return _retrieve(engine_factory, enc, index, query, top_k)
+    return keyword_search(engine_factory, query, top_k)
+
+
 def search(
     engine_factory: Callable,
     query: str,
@@ -60,13 +137,8 @@ def search(
     encoder: Any | None = None,
     index: FaissIndex | None = None,
 ) -> list[dict[str, Any]]:
-    """Vector search over the catalog. Returns [{"text","score","vehicle_id","extra"}]."""
-    from truckde_shared.config import get_settings
-
-    settings = get_settings()
-    encoder = encoder or get_encoder(settings)
-    index = index or FaissIndex.load(settings.faiss_index_path)
-    return _retrieve(engine_factory, encoder, index, query, top_k)
+    """Retrieve top_k results (vector when an index + encoder exist, else keyword)."""
+    return _retrieve_mode(engine_factory, query, top_k, encoder=encoder, index=index)
 
 
 def _extractive_fallback(results: list[dict[str, Any]], max_len: int = 500) -> str:
@@ -84,15 +156,12 @@ def ask(
     encoder: Any | None = None,
     index: FaissIndex | None = None,
 ) -> dict[str, Any]:
-    """Retrieve context, ask llm-service, fall back to extractive answer on error."""
+    """Retrieve context (vector or keyword), ask llm-service, fall back to extractive."""
     from truckde_shared.config import get_settings
 
     settings = get_settings()
     llm_service_url = llm_service_url or settings.llm_service_url
-    encoder = encoder or get_encoder(settings)
-    index = index or FaissIndex.load(settings.faiss_index_path)
-
-    results = _retrieve(engine_factory, encoder, index, question, top_k)
+    results = _retrieve_mode(engine_factory, question, top_k, encoder=encoder, index=index)
     sources = [
         {"vehicle_id": r["vehicle_id"], "text": r["text"], "score": r["score"]}
         for r in results

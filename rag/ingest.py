@@ -2,91 +2,62 @@
 
 Usage:
     python -m rag.ingest [--limit N] [--index-path P]
-"""
 
+In keyword mode (no EMBEDDINGS_API_KEY / EMBEDDING_BACKEND=keyword) no encoder
+is available, so no FAISS index is built; the CLI prints a notice and exits 0.
+"""
 from __future__ import annotations
 
 import argparse
 import logging
 import os
 import sys
-from decimal import Decimal
-from typing import Any
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 from truckde_shared.config import get_settings
 from truckde_shared.db import make_engine, session_scope
-from truckde_shared.models import Vehicle
 
+from rag.documents import build_documents, fetch_vehicles, vehicle_document
 from rag.embeddings import get_encoder
 from rag.index import FaissIndex
 
 logger = logging.getLogger(__name__)
 
-
-def vehicle_document(vehicle: Vehicle, captions: list[str] | None = None) -> str:
-    """One searchable document per vehicle."""
-    captions = captions or []
-    price = f"${vehicle.price_usd:,.0f}" if vehicle.price_usd is not None else "$0"
-    parts = [
-        f"{vehicle.make} {vehicle.model} {vehicle.year}",
-        price,
-        vehicle.condition,
-        vehicle.transmission or "unknown transmission",
-        vehicle.fuel or "unknown fuel",
-        vehicle.location or "unknown location",
-    ]
-    head = " | ".join(parts) + "."
-    if vehicle.description:
-        head += f" {vehicle.description}"
-    if captions:
-        head += " Photos: " + "; ".join(captions) + "."
-    return head
+# Re-exported for backward compatibility (tests import these from rag.ingest).
+__all__ = [
+    "build_documents",
+    "count_documents",
+    "fetch_vehicles",
+    "ingest",
+    "main",
+    "vehicle_document",
+]
 
 
-def fetch_vehicles(session: Session, limit: int | None = None) -> list[Vehicle]:
-    stmt = select(Vehicle).order_by(Vehicle.id)
-    if limit is not None:
-        stmt = stmt.limit(limit)
-    return list(session.scalars(stmt))
-
-
-def build_documents(session: Session, limit: int | None = None) -> list[dict[str, Any]]:
-    """Return [{"vehicle_id", "text", "extra"}] for the catalog."""
-    docs: list[dict[str, Any]] = []
-    for vehicle in fetch_vehicles(session, limit=limit):
-        captions = [
-            photo.caption
-            for photo in sorted(vehicle.photos, key=lambda p: (p.sort_order or 0))
-            if photo.caption
-        ]
-        text = vehicle_document(vehicle, captions)
-        price = vehicle.price_usd
-        if isinstance(price, Decimal):
-            price = float(price)
-        extra = {
-            "make": vehicle.make,
-            "model": vehicle.model,
-            "year": vehicle.year,
-            "price_usd": price,
-            "status": vehicle.status,
-            "location": vehicle.location,
-        }
-        docs.append({"vehicle_id": str(vehicle.id), "text": text, "extra": extra})
-    return docs
+def count_documents(database_url: str, limit: int | None = None) -> int:
+    """Count catalog documents without encoding (keyword-mode /ingest)."""
+    engine = make_engine(database_url)
+    with session_scope(engine) as session:
+        docs = build_documents(session, limit=limit)
+    return len(docs)
 
 
 def ingest(database_url: str, index_path: str, limit: int | None = None) -> int:
-    """Encode the catalog and save the FAISS index. Returns document count."""
+    """Encode the catalog and save the FAISS index. Returns document count.
+
+    In keyword mode (encoder is None) nothing is written; returns 0 after
+    printing a notice so the CLI exits cleanly.
+    """
     settings = get_settings()
+    encoder = get_encoder(settings)
+    if encoder is None:
+        print("keyword mode: no index built; use EMBEDDING_BACKEND=remote for vector search")
+        return 0
     engine = make_engine(database_url)
     with session_scope(engine) as session:
         docs = build_documents(session, limit=limit)
     if not docs:
         logger.warning("No vehicles found in database; index not written")
         return 0
-    encoder = get_encoder(settings)
     vectors = encoder.encode([doc["text"] for doc in docs])
     index = FaissIndex()
     index.build(vectors, docs)
@@ -112,6 +83,9 @@ def main(argv: list[str] | None = None) -> int:
     except Exception:
         logger.exception("Ingestion failed")
         return 1
+    if count == 0:
+        print(f"No documents indexed into {os.path.abspath(index_path)}")
+        return 0
     print(f"Ingested {count} documents into {os.path.abspath(index_path)}")
     return 0
 

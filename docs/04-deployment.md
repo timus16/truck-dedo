@@ -34,8 +34,10 @@ Notes:
   manually: `docker compose exec -T postgres psql -U truckdede -d truckdede -f /docker-entrypoint-initdb.d/init.sql`
   (the file is idempotent).
 - Celery broker is PostgreSQL (SQLAlchemy); no Redis container is started.
-- `LLM_BACKEND=stub` by default; set `LLM_BACKEND=vllm` + `VLLM_BASE_URL`/`VLLM_MODEL` once
-  the gpu-profile vLLM container is up.
+- `LLM_BACKEND=auto` by default: NVIDIA NIM (remote, free tier) when `LLM_API_KEY` is set,
+  else the stub. Set `LLM_BACKEND=vllm` + `VLLM_BASE_URL`/`VLLM_MODEL` for the gpu-profile
+  vLLM container. `EMBEDDING_BACKEND=auto` uses remote `/v1/embeddings` when
+  `EMBEDDINGS_API_KEY` is set, else keyword mode (no index/torch needed).
 - Verify: `curl http://localhost:8003/health`, `http://localhost:5005/`, `http://localhost:8001/health`,
   `http://localhost:8002/health`, `http://localhost:8000/health`, `http://localhost:8004/health`.
 
@@ -60,11 +62,11 @@ Notes:
 |---|---|---|
 | Free web services **spin down after ~15 min idle**; next request cold-starts (up to ~60s) | First message after idle is slow | Acceptable at 0.004 rps average; keep-alive pings optional; document to users |
 | Free Postgres **expires after 30 days** (1GB cap) | Data loss risk on expired instances | Export regularly: `pg_dump "$env:DATABASE_URL" -Fc -f backup.dump`; recreate + restore on expiry. Upgrade to paid Postgres for production |
-| **No GPU** | vLLM cannot run | Keep `LLM_BACKEND=stub`, or point `VLLM_BASE_URL` at an external OpenAI-compatible endpoint |
+| **No GPU** | vLLM cannot run | Use the default `LLM_BACKEND=auto` with `LLM_API_KEY` for NVIDIA NIM (free tier), else the stub; set `VLLM_BASE_URL` for another external OpenAI-compatible endpoint if desired |
 | **Celery worker/beat not free** on Render | Follow-up scheduler has no free home | Run worker+beat on a small VPS or locally against the Render Postgres (`DATABASE_URL`), or upgrade; Render **cron jobs are paid** |
 | Build times / 512MB RAM on free instances | Heavy images may OOM | Keep images slim; Rasa image is the largest - monitor |
 | **Rasa needs ~1-2 GB RAM** (exceeds the 512 MB free instance) | rasa service OOM-crashes on the free plan | Run rasa on a small VPS or a Fly machine, reduce DIET epochs / pipeline complexity in `rasa/config.yml`, or use the gateway+stub path (whatsapp-gateway + llm-service with `LLM_BACKEND=stub`) without Rasa NLU |
-| **rag-service fits 512 MB only with `HashEncoder`** (no torch/sentence-transformers) | torch import OOMs the free instance | Keep `RAG_BACKEND=faiss` with the hashed-n-gram encoder; if you build the FAISS index with sentence-transformers, the index must be built with the **same** encoder as the serving process |
+| **rag-service fits 512 MB with remote embeddings or keyword mode; the local encoder needs ~1 GB** | The light image (no torch) runs remote/keyword on the free instance; `INSTALL_LOCAL_EMBEDDINGS=1` (sentence-transformers) needs a paid instance | Default to remote embeddings (`EMBEDDING_BACKEND=auto` + `EMBEDDINGS_API_KEY`) or keyword mode on the free tier; use the local encoder only on a paid instance, and build the index with the **same** encoder the serving process uses |
 
 ### 2.3 Celery on a budget
 
@@ -133,10 +135,16 @@ Fly = predictable small bill, no spin-down for machines, simpler worker story.
 | `LLM_SERVICE_URL` | yes | no | llm-service base |
 | `RAG_SERVICE_URL` | yes | no | rag-service base |
 | `WHATSAPP_GATEWAY_URL` | yes | no | gateway base (used by Celery sender / internal calls) |
-| `LLM_BACKEND` | no | no | `stub` (default) or `vllm` |
+| `LLM_BACKEND` | no | no | `auto` (default: NVIDIA NIM remote when `LLM_API_KEY` set, else stub) / `remote` / `vllm` / `stub` |
+| `LLM_BASE_URL` | if remote/auto with key | no | NVIDIA NIM default `https://integrate.api.nvidia.com/v1` (or any OpenAI-compatible `/v1`) |
+| `LLM_API_KEY` | if remote/auto with key | yes | NVIDIA NIM/provider API key (blank = stub) |
+| `LLM_MODEL` | no | no | default `nvidia/nemotron-4-3b-instruct` (verify in the NIM catalog) |
 | `VLLM_BASE_URL` | if vllm | no | vLLM OpenAI-compatible endpoint |
 | `VLLM_MODEL` | if vllm | no | e.g. `nvidia/Nemotron-4-3B-Instruct` |
-| `EMBEDDING_MODEL` | no | no | default `all-MiniLM-L6-v2` |
+| `EMBEDDING_BACKEND` | no | no | `auto` (default: remote `/v1/embeddings` when `EMBEDDINGS_API_KEY` set, else keyword) / `remote` / `local` / `keyword` |
+| `EMBEDDINGS_URL` | if remote/auto with key | no | embeddings endpoint default `https://api.openai.com/v1` (or any OpenAI-compatible `/v1`) |
+| `EMBEDDINGS_API_KEY` | if remote/auto with key | yes | embeddings API key (blank = keyword mode) |
+| `EMBEDDING_MODEL` | no | no | remote default `text-embedding-3-small`; for `EMBEDDING_BACKEND=local` set a sentence-transformers model id (e.g. `sentence-transformers/all-MiniLM-L6-v2`) |
 | `FAISS_INDEX_PATH` | no | no | path/volume for the FAISS index |
 | `RAG_BACKEND` | no | no | retrieval implementation selector |
 | `INGEST_TOKEN` | yes (if RAG ingest exposed) | yes | guards re-ingest endpoint |

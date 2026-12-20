@@ -9,8 +9,10 @@
 #   * The free Postgres instance expires after 30 days (then must be recreated
 #     and restored from backup). Take pg_dump regularly (see Makefile seed).
 #   * NO GPUs on any Render plan -> the vllm service from docker-compose does
-#     NOT run here. Use llm-service with LLM_BACKEND=stub, or point
-#     VLLM_BASE_URL / an OpenAI-compatible endpoint at an external provider.
+#     NOT run here. Default lightweight mode uses NVIDIA NIM (hosted,
+#     OpenAI-compatible /v1, free tier) when LLM_API_KEY is set, else the stub;
+#     set LLM_API_KEY/LLM_MODEL (and EMBEDDINGS_API_KEY for remote embeddings)
+#     in the dashboard. Local vLLM remains opt-in on a GPU host.
 #   * Celery worker/beat (scheduler-worker, scheduler-beat) CANNOT run as
 #     Render web services on the free tier - run them on another host (Fly.io,
 #     a small VPS, or locally against the public DB URL) or use a paid Render
@@ -129,8 +131,9 @@ services:
         value: INFO
 
   # -------------------------------------------------------------------------
-  # llm-service - LLM abstraction. No GPU on Render free tier, so the default
-  # backend is stub; swap to an external OpenAI-compatible endpoint when ready.
+  # llm-service - LLM abstraction. Default lightweight backend is NVIDIA NIM
+  # (remote OpenAI-compatible /v1) when LLM_API_KEY is set, else stub. No GPU
+  # needed; local vLLM is opt-in on a GPU host.
   # -------------------------------------------------------------------------
   - type: web
     name: truck-dede-llm-service
@@ -149,9 +152,16 @@ services:
         fromDatabase:
           name: truck-dede-db
           property: connectionString
-      # stub = no keys, no GPU. Options: openai | vllm | stub.
+      # auto = NVIDIA NIM (remote) when LLM_API_KEY is set, else stub.
+      # Options: auto | remote | vllm | stub.
       - key: LLM_BACKEND
-        value: stub
+        value: auto
+      - key: LLM_BASE_URL
+        value: https://integrate.api.nvidia.com/v1
+      - key: LLM_MODEL
+        value: nvidia/nemotron-4-3b-instruct
+      - key: LLM_API_KEY
+        sync: false
       - key: LOG_LEVEL
         value: INFO
 
@@ -160,10 +170,11 @@ services:
   # the FAISS index does NOT survive redeploys - re-run ingestion (or point
   # FAISS_INDEX_PATH at a mounted disk on a paid plan).
   #
-  # RAM NOTE: rag-service fits the 512 MB free instance ONLY with the
-  # HashEncoder (torch-free hashed n-grams). If you build the FAISS index with
-  # sentence-transformers embeddings, the serving process must use the SAME
-  # encoder - and that (torch) will not fit 512 MB; use a paid instance then.
+  # RAM NOTE: with REMOTE embeddings (default text-embedding-3-small via
+  # EMBEDDINGS_API_KEY) or keyword mode (no encoder), rag-service fits the 512 MB
+  # free instance - no torch in the light image. The local sentence-transformers
+  # encoder (opt-in build INSTALL_LOCAL_EMBEDDINGS=1) needs ~1 GB and requires a
+  # paid instance; it must match the encoder used to build the FAISS index.
   # -------------------------------------------------------------------------
   - type: web
     name: truck-dede-rag-service
@@ -188,8 +199,14 @@ services:
         value: https://truck-dede-llm-service.onrender.com
       - key: RAG_BACKEND
         value: faiss
+      - key: EMBEDDING_BACKEND
+        value: auto
+      - key: EMBEDDINGS_URL
+        value: https://api.openai.com/v1
       - key: EMBEDDING_MODEL
-        value: sentence-transformers/all-MiniLM-L6-v2
+        value: text-embedding-3-small
+      - key: EMBEDDINGS_API_KEY
+        sync: false
       - key: FAISS_INDEX_PATH
         value: data/faiss
       - key: LOG_LEVEL

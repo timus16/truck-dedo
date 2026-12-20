@@ -9,7 +9,7 @@ from prometheus_client import REGISTRY
 from truckde_shared.config import Settings, get_settings
 from truckde_shared.observability import add_observability
 
-from .backends import get_backend
+from .backends import get_backend, resolve_llm_backend_name
 from .schemas import GenerateRequest, GenerateResponse, HealthResponse
 
 logger = logging.getLogger(__name__)
@@ -71,11 +71,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return GenerateResponse(text=result.text, backend=result.backend)
 
     app.state.backend = get_backend(settings)
+    effective = resolve_llm_backend_name(settings)
     logger.info(
-        "llm-service ready backend=%s vllm_model=%s",
-        app.state.backend.name,
-        settings.vllm_model,
+        "llm-service ready backend=%s (llm_backend=%s) llm_model=%s",
+        effective,
+        settings.llm_backend,
+        settings.llm_model,
     )
+    if effective == "stub" and settings.llm_backend != "stub":
+        logger.info(
+            "Startup hint: LLM_API_KEY not set - using stub replies; "
+            "set LLM_API_KEY for NVIDIA NIM (https://integrate.api.nvidia.com/v1)"
+        )
     return app
 
 

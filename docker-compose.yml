@@ -169,8 +169,10 @@ services:
 
   # ---------------------------------------------------------------------------
   # llm-service - LLM abstraction layer (port 8000).
-  # LLM_BACKEND=stub by default so the stack runs with no API keys or GPU;
-  # switch to "openai" / "vllm" backends via .env when real models are wired.
+  # Lightweight default: LLM_BACKEND=auto uses NVIDIA NIM (remote, OpenAI-
+  # compatible /v1) when LLM_API_KEY is set, else the stub. No API keys or GPU
+  # required. Set LLM_BACKEND=vllm (+ GPU profile) for local vLLM; override via
+  # .env (LLM_BASE_URL / LLM_API_KEY / LLM_MODEL).
   # ---------------------------------------------------------------------------
   llm-service:
     build:
@@ -180,7 +182,10 @@ services:
     restart: unless-stopped
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      LLM_BACKEND: ${LLM_BACKEND:-stub}
+      LLM_BACKEND: ${LLM_BACKEND:-auto}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://integrate.api.nvidia.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-nvidia/nemotron-4-3b-instruct}
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://truckdedo:truckdedo@postgres:5432/truckdedo}
       # Used when LLM_BACKEND=vllm (points at the gpu-profile service below).
       VLLM_BASE_URL: ${VLLM_BASE_URL:-http://vllm:8000/v1}
@@ -196,9 +201,12 @@ services:
       - backend
 
   # ---------------------------------------------------------------------------
-  # rag-service - retrieval-augmented generation over catalog docs using
-  # FAISS + sentence-transformers embeddings (port 8004). Index persists in
-  # the faiss-data volume at /app/data/faiss (FAISS_INDEX_PATH=data/faiss).
+  # rag-service - retrieval-augmented generation over catalog docs (port 8004).
+  # Lightweight default: remote embeddings (OpenAI-compatible /v1/embeddings,
+  # default text-embedding-3-small) when EMBEDDINGS_API_KEY is set, else keyword
+  # mode (no embeddings/index needed); no torch in the light image. Optional
+  # local sentence-transformers via INSTALL_LOCAL_EMBEDDINGS=1 build / GPU host.
+  # Index persists in the faiss-data volume at /app/data/faiss (FAISS_INDEX_PATH=data/faiss).
   # ---------------------------------------------------------------------------
   rag-service:
     build:
@@ -209,7 +217,10 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://truckdedo:truckdedo@postgres:5432/truckdedo}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-sentence-transformers/all-MiniLM-L6-v2}
+      EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-auto}
+      EMBEDDINGS_URL: ${EMBEDDINGS_URL:-https://api.openai.com/v1}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      EMBEDDINGS_API_KEY: ${EMBEDDINGS_API_KEY:-}
       FAISS_INDEX_PATH: ${FAISS_INDEX_PATH:-data/faiss}
       RAG_BACKEND: ${RAG_BACKEND:-faiss}
       LLM_SERVICE_URL: ${LLM_SERVICE_URL:-http://llm-service:8000}

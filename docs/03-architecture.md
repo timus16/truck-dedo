@@ -17,12 +17,16 @@ dialogue; its custom actions call out to microservices over plain REST:
 - **mcp-server** (:8002) - Model Context Protocol server exposing tools (`get_vehicle_info`,
   `get_vehicle_photos`, `submit_seller_request`, `join_transport_group`, `get_location`)
   **plus a REST mirror** so Rasa (which cannot speak MCP natively) can call the same tools.
-- **llm-service** (:8000) - text generation backend. `LLM_BACKEND=stub` (default, deterministic,
-  no GPU needed) or `LLM_BACKEND=vllm` pointing at a vLLM server running
-  `nvidia/Nemotron-4-3B-Instruct` 4-bit under the compose `gpu` profile.
-- **rag-service** (:8004) - retrieval-augmented Q&A: sentence-transformers
-  (`all-MiniLM-L6-v2`) embeddings + FAISS index + Haystack pipeline, answering questions about
-  the truck catalog.
+- **llm-service** (:8000) - text generation backend. Lightweight default
+  `LLM_BACKEND=auto` uses NVIDIA NIM (hosted, OpenAI-compatible `/v1`,
+  `nvidia/nemotron-4-3b-instruct`, free tier) when `LLM_API_KEY` is set, else the
+  deterministic stub; `LLM_BACKEND=vllm` points at a local vLLM server (GPU
+  compose profile) and `stub` is the no-key fallback. No LLM runs locally by default.
+- **rag-service** (:8004) - retrieval-augmented Q&A: embeddings + FAISS index +
+  Haystack pipeline. Lightweight default uses remote embeddings (OpenAI-compatible
+  `/v1/embeddings`, e.g. `text-embedding-3-small`) when `EMBEDDINGS_API_KEY` is set,
+  else keyword (lexical) retrieval with no index/torch; `EMBEDDING_BACKEND=local`
+  uses sentence-transformers (opt-in). No encoder runs locally by default.
 - **whatsapp-gateway** (:8003) - Meta Cloud API webhook ingress/egress, signature verification,
   template-message fallback for the 24h window.
 - **rasa** (:5005) - NLU + dialogue management (Rasa OSS 3.6).
@@ -54,8 +58,8 @@ flowchart TB
         ACT["Rasa custom actions"]
         IMG["image-service :8001"]
         MCP["mcp-server :8002 (MCP + REST mirror)"]
-        LLM["llm-service :8000 (stub | vllm)"]
-        RAG["rag-service :8004 (FAISS + Haystack)"]
+        LLM["llm-service :8000 (auto | remote NIM | vllm | stub)"]
+        RAG["rag-service :8004 (remote embeddings | keyword | FAISS + Haystack)"]
         CELERY["Celery worker + beat (follow-ups)"]
     end
 
@@ -103,8 +107,8 @@ flowchart TB
 | rasa | 5005 | Rasa OSS 3.6 (pinned) | NLU, dialogue policies, custom action server host | `rasa/Dockerfile` |
 | image-service | 8001 | FastAPI | `POST /select_image` - pick photos/captions/prices for a vehicle | `image-service/Dockerfile` |
 | mcp-server | 8002 | FastAPI + MCP SDK | MCP tools + REST mirror: `get_vehicle_info`, `get_vehicle_photos`, `submit_seller_request`, `join_transport_group`, `get_location` | `mcp-server/Dockerfile` |
-| llm-service | 8000 | FastAPI | `POST /generate`; `LLM_BACKEND=stub` (default) or `vllm` via `VLLM_BASE_URL`/`VLLM_MODEL` | `llm-service/Dockerfile` |
-| rag-service | 8004 | FastAPI + Haystack + FAISS + sentence-transformers | Ingest catalog docs, retrieve + answer (`EMBEDDING_MODEL`, `FAISS_INDEX_PATH`, `RAG_BACKEND`) | `rag/Dockerfile` |
+| llm-service | 8000 | FastAPI | `POST /generate`; `LLM_BACKEND=auto` (NVIDIA NIM remote when `LLM_API_KEY` set, else stub) or `vllm` via `VLLM_BASE_URL`/`VLLM_MODEL` | `llm-service/Dockerfile` |
+| rag-service | 8004 | FastAPI + Haystack + FAISS (+ optional sentence-transformers) | Ingest catalog docs, retrieve + answer. Remote embeddings (`EMBEDDING_MODEL`/`EMBEDDINGS_API_KEY`), keyword (`EMBEDDING_BACKEND=keyword`), or local (`=local`, opt-in) | `rag/Dockerfile` |
 | celery-worker / celery-beat | - | Celery + SQLAlchemy broker | `scan_follow_ups` every 15 min; send due follow-ups; retry bookkeeping | `scheduler/Dockerfile` |
 | postgres | 5432 | PostgreSQL 16 | Domain data + Celery broker; seeded by `db/init.sql` | official image |
 | metabase | 3000 | Metabase | KPI dashboards over PostgreSQL | official image |
@@ -163,12 +167,20 @@ sequenceDiagram
     participant V as vLLM (optional)
 
     A->>RAG: POST /query {question, top_k}
-    RAG->>RAG: embed question (EMBEDDING_MODEL, all-MiniLM-L6-v2)
-    RAG->>F: vector search (FAISS_INDEX_PATH)
-    F-->>RAG: top-k catalog chunks (Haystack retriever)
+    alt EMBEDDING_BACKEND=keyword (no API key)
+        RAG->>RAG: lexical keyword_search (no index, no encoder)
+    else remote/local embeddings
+        RAG->>RAG: embed question (EMBEDDING_MODEL, remote HTTP or sentence-transformers)
+        RAG->>F: vector search (FAISS_INDEX_PATH)
+        F-->>RAG: top-k catalog chunks (Haystack retriever)
+    end
     RAG->>L: POST /generate {prompt: question + context}
-    alt LLM_BACKEND=stub
+    alt LLM_BACKEND=stub (no key)
         L-->>RAG: deterministic templated answer
+    else LLM_BACKEND=auto/remote (NIM or other OpenAI-compatible)
+        L->>N: POST /v1/chat/completions (LLM_BASE_URL, LLM_MODEL, Bearer LLM_API_KEY)
+        N-->>L: generated tokens
+        L-->>RAG: generated answer
     else LLM_BACKEND=vllm
         L->>V: OpenAI-compatible chat completions (VLLM_BASE_URL, VLLM_MODEL)
         V-->>L: generated tokens
@@ -210,10 +222,10 @@ sequenceDiagram
 | Decision | Rationale |
 |---|---|
 | **Render.com as primary free-tier host** | Free web services, free Postgres (with expiry caveat), deploy hooks for CI, Blueprint (`render.yaml`) support. Fly.io documented as alternative (pay-as-you-go billing now). See [04-deployment.md](04-deployment.md). |
-| **Stub-LLM fallback (`LLM_BACKEND=stub` default)** | Free tiers have no GPU. vLLM serving Nemotron-4-3B-Instruct 4-bit only runs under the compose `gpu` profile; everything else (dialogue, extraction, RAG answers) must work deterministically without an LLM. |
+| **Lightweight default: remote NVIDIA NIM (LLM) + remote embeddings, stub/keyword degrade without keys** | Free tiers have no GPU. `LLM_BACKEND=auto` prefers NVIDIA NIM (hosted, OpenAI-compatible `/v1`, free tier) when `LLM_API_KEY` is set, else the deterministic stub; `EMBEDDING_BACKEND=auto` prefers remote `/v1/embeddings` when `EMBEDDINGS_API_KEY` is set, else keyword retrieval. vLLM/local sentence-transformers are opt-in (GPU compose profile or `INSTALL_LOCAL_EMBEDDINGS=1`). The stack is fully functional (stub replies + keyword retrieval) with no keys. |
 | **SQLAlchemy Celery broker on PostgreSQL (no Redis)** | One fewer stateful service to run/pay for on free tiers; Postgres is already required. Throughput needs (~1 task/15min) are trivial for PG. |
 | **MCP REST mirror for Rasa actions** | Rasa cannot speak MCP natively; the mcp-server exposes the same tools over plain REST so Rasa custom actions and MCP clients share one implementation. |
 | **WhatsApp via gateway + REST instead of a Rasa channel** | A custom FastAPI gateway gives full control over webhook security (`hub.verify_token`, `X-Hub-Signature-256`), the 24h-window template fallback, and deployment on Render (Rasa channel packages are awkward on free tiers); Rasa consumes a simple REST webhook. |
 | **Rasa OSS 3.6 pinned** | Rasa Pro is commercial; OSS 3.6 is the last stable 3.x line and matches the REST API used by the gateway. Pin exactly (`rasa==3.6.*`) to avoid breaking NLU/policy changes. |
 | **PostHog no-op without API key** | Analytics must never block the message path; `POSTHOG_API_KEY` unset => silent no-op sink. |
-| **FAISS + sentence-transformers + Haystack** | Local, free, CPU-friendly retrieval for a small catalog; `RAG_BACKEND` allows swapping implementations later. |
+| **FAISS + Haystack + pluggable encoder (remote/keyword/local)** | Retrieval keeps a FAISS index + Haystack pipeline, but the encoder is swappable: remote OpenAI-compatible `/v1/embeddings` (default when a key is set), keyword (no index/torch, fits 512 MB), or local sentence-transformers (opt-in, ~1 GB). `RAG_BACKEND` allows swapping implementations later. |
