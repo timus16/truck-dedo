@@ -1,26 +1,22 @@
 """Prometheus observability wiring for FastAPI services."""
 
 import logging
+import threading
 import time
 
 logger = logging.getLogger(__name__)
+_reg_lock = threading.Lock()
 
 
 def _get_or_register(name: str, registry, factory):
-    """Return the collector already registered under ``name``, else register ``factory()``.
-
-    Every Truck Dede service uses the same metric names on purpose (the
-    ``service`` label distinguishes them), so registering a second service in
-    one process - integration tests, the combined CI pytest run - would raise
-    ``DuplicateTimeseries``. Reusing the existing collector keeps a single
-    registry entry labeled per service instead.
-    """
-    collectors = getattr(registry, "_names_to_collectors", None)
-    if collectors is not None:
-        existing = collectors.get(name)
-        if existing is not None:
-            return existing
-    return factory()
+    """Return the collector already registered under ``name``, else register ``factory()``."""
+    with _reg_lock:
+        collectors = getattr(registry, "_names_to_collectors", None)
+        if collectors is not None:
+            existing = collectors.get(name)
+            if existing is not None:
+                return existing
+        return factory()
 
 
 def add_observability(app, service_name: str) -> None:
@@ -57,21 +53,24 @@ def add_observability(app, service_name: str) -> None:
     @app.middleware("http")
     async def _observe(request: Request, call_next):
         start = time.perf_counter()
-        response = await call_next(request)
-        elapsed = time.perf_counter() - start
-
-        route = request.scope.get("route")
-        template = getattr(route, "path", None) if route is not None else None
-        endpoint = template or request.url.path
-
-        request_count.labels(
-            service=service_name,
-            method=request.method,
-            endpoint=endpoint,
-            status=str(response.status_code),
-        ).inc()
-        request_latency.labels(service=service_name, endpoint=endpoint).observe(elapsed)
-        return response
+        status_code = "500"
+        try:
+            response = await call_next(request)
+            status_code = str(response.status_code)
+            return response
+        finally:
+            elapsed = time.perf_counter() - start
+            route = request.scope.get("route")
+            template = getattr(route, "path", None) if route is not None else None
+            # Bound label cardinality: never store raw unmatched 404 URLs.
+            endpoint = template or "unmatched"
+            request_count.labels(
+                service=service_name,
+                method=request.method,
+                endpoint=endpoint,
+                status=status_code,
+            ).inc()
+            request_latency.labels(service=service_name, endpoint=endpoint).observe(elapsed)
 
     @app.get("/health")
     async def health():

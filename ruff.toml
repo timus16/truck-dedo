@@ -10,6 +10,7 @@
 # B008: FastAPI's idiomatic dependency injection puts Depends() in parameter
 # defaults; this is the documented FastAPI pattern, not a bug.
 "image-service/app/main.py" = ["B008"]
+"studio/app/crm/routes/*.py" = ["B008"]
 
 # UP017: datetime.timezone.utc is kept instead of datetime.UTC because the
 # packages declare requires-python >= 3.10 (datetime.UTC exists only in 3.11+).

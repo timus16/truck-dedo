@@ -1,4 +1,4 @@
-﻿"""AI pitch generation: per-channel prompts with template fallback."""
+"""AI pitch generation: per-channel prompts with template fallback."""
 
 from typing import Any
 
@@ -57,7 +57,7 @@ class PitchGenerator:
             data = resp.json() if hasattr(resp, "json") else {}
             text = data.get("text") if isinstance(data, dict) else str(data)
             return text or "", False
-        except Exception:
+        except Exception:  # noqa: BLE001 - fall back to deterministic sales copy on LLM failure
             return "", True
 
     @staticmethod

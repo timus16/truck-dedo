@@ -146,7 +146,7 @@ class TransportGroupMember(Base):
     __table_args__ = (Index("idx_tgm_phone", "phone_whatsapp"),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    phone_whatsapp: Mapped[str] = mapped_column(Text, nullable=False)
+    phone_whatsapp: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
     name: Mapped[str | None] = mapped_column(Text)
     location: Mapped[str | None] = mapped_column(Text)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -189,6 +189,11 @@ class Conversation(Base):
     phone_whatsapp: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
     state: Mapped[Any] = mapped_column(JsonType, nullable=False, default=dict)
     last_intent: Mapped[str | None] = mapped_column(Text)
+    ai_paused: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    detected_language: Mapped[str] = mapped_column(String(16), nullable=False, default="en")
+    active_strategy: Mapped[str | None] = mapped_column(String(80))
+    source_channel: Mapped[str] = mapped_column(String(32), nullable=False, default="whatsapp")
+    last_inbound_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

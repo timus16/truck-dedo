@@ -42,3 +42,8 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ["whatsapp-gateway:8003"]
+
+  - job_name: studio
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["studio:8005"]

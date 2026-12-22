@@ -18,6 +18,19 @@ from actions import http_client
 
 logger = logging.getLogger(__name__)
 
+
+def _emit_texts(dispatcher: CollectingDispatcher, texts: list[str]) -> None:
+    """Emit text responses via standard Rasa SDK utter_message(text=...)."""
+    utter_message = getattr(dispatcher, "utter_message", None)
+    if callable(utter_message):
+        for text in texts:
+            utter_message(text=text)
+        return
+    utter_texts = getattr(dispatcher, "utter_texts", None)
+    if callable(utter_texts):
+        utter_texts(texts)
+
+
 WELCOME_TEXT = (
     "Welcome to Truck Dede! Your truck and vehicle marketplace on WhatsApp. "
     "How can I help you today?"
@@ -282,7 +295,7 @@ class ActionWelcome(Action):
     ) -> list[dict[str, Any]]:
         text = _latest_text(tracker) or None
         _record_incoming(tracker, text=text, intent=_latest_intent_name(tracker), stage="welcome")
-        dispatcher.utter_texts([WELCOME_TEXT])
+        _emit_texts(dispatcher, [WELCOME_TEXT])
         return []
 
 
@@ -296,7 +309,7 @@ class ActionMainMenu(Action):
         tracker: Tracker,
         domain: dict[str, Any],
     ) -> list[dict[str, Any]]:
-        dispatcher.utter_texts([MAIN_MENU_TEXT])
+        _emit_texts(dispatcher, [MAIN_MENU_TEXT])
         return []
 
 
@@ -321,12 +334,12 @@ class ActionVehicleSearch(Action):
             )
         except Exception:
             logger.exception("image-service select_image failed")
-            dispatcher.utter_texts([PHOTO_FALLBACK_TEXT])
+            _emit_texts(dispatcher, [PHOTO_FALLBACK_TEXT])
             return []
 
         photos = _extract_photos(response)[:3]
         if not photos:
-            dispatcher.utter_texts([NO_PHOTOS_TEXT])
+            _emit_texts(dispatcher, [NO_PHOTOS_TEXT])
             return []
 
         lines = ["Here are matching trucks:"]
@@ -340,7 +353,7 @@ class ActionVehicleSearch(Action):
             if url:
                 line += f"\n   {url}"
             lines.append(line)
-        dispatcher.utter_texts(lines)
+        _emit_texts(dispatcher, lines)
 
         engine = action_db.get_engine()
         try:
@@ -381,10 +394,10 @@ class ActionSubmitSellerRequest(Action):
                 payload,
                 timeout=15.0,
             )
-            dispatcher.utter_texts([SELLER_CONFIRM_TEXT])
+            _emit_texts(dispatcher, [SELLER_CONFIRM_TEXT])
         except Exception:
             logger.exception("submit_seller_request failed")
-            dispatcher.utter_texts([SERVICE_ERROR_TEXT])
+            _emit_texts(dispatcher, [SERVICE_ERROR_TEXT])
         return []
 
 
@@ -410,10 +423,10 @@ class ActionJoinTransportGroup(Action):
                 payload,
                 timeout=15.0,
             )
-            dispatcher.utter_texts([GROUP_CONFIRM_TEXT])
+            _emit_texts(dispatcher, [GROUP_CONFIRM_TEXT])
         except Exception:
             logger.exception("join_transport_group failed")
-            dispatcher.utter_texts([SERVICE_ERROR_TEXT])
+            _emit_texts(dispatcher, [SERVICE_ERROR_TEXT])
         return []
 
 
@@ -436,10 +449,15 @@ class ActionGetLocation(Action):
             )
         except Exception:
             logger.exception("get_location failed")
-            dispatcher.utter_texts([ASK_LOCATION_TEXT])
+            _emit_texts(dispatcher, [ASK_LOCATION_TEXT])
             return []
 
         data = response if isinstance(response, dict) else {}
+        if isinstance(data.get("result"), dict):
+            data = data["result"]
+        locations = data.get("locations")
+        if isinstance(locations, list) and locations and isinstance(locations[0], dict):
+            data = locations[0]
         address = data.get("address")
         lat = data.get("lat", data.get("latitude"))
         lng = data.get("lng", data.get("longitude"))
@@ -449,9 +467,9 @@ class ActionGetLocation(Action):
                 parts.append(str(address))
             if lat is not None and lng is not None:
                 parts.append(f"({lat}, {lng})")
-            dispatcher.utter_texts(["Your location: " + " ".join(parts)])
+            _emit_texts(dispatcher, ["Your location: " + " ".join(parts)])
         else:
-            dispatcher.utter_texts([ASK_LOCATION_TEXT])
+            _emit_texts(dispatcher, [ASK_LOCATION_TEXT])
         return []
 
 
@@ -471,7 +489,7 @@ class ActionAnswerQuestion(Action):
 
         if intent == "followup":
             _schedule_followup(phone, "user_request_followup", timedelta(hours=24))
-            dispatcher.utter_texts([FOLLOWUP_ACK_TEXT])
+            _emit_texts(dispatcher, [FOLLOWUP_ACK_TEXT])
             return []
 
         question = text or "truck information"
@@ -483,15 +501,15 @@ class ActionAnswerQuestion(Action):
             )
         except Exception:
             logger.exception("rag-service ask failed")
-            dispatcher.utter_texts([_canned_answer(text or question)])
+            _emit_texts(dispatcher, [_canned_answer(text or question)])
             return []
 
         data = response if isinstance(response, dict) else {}
         answer = data.get("answer") or data.get("text") or data.get("result")
         if answer:
-            dispatcher.utter_texts([str(answer)])
+            _emit_texts(dispatcher, [str(answer)])
         else:
-            dispatcher.utter_texts([_canned_answer(text or question)])
+            _emit_texts(dispatcher, [_canned_answer(text or question)])
         return []
 
 
@@ -507,7 +525,7 @@ class ActionScheduleFollowup(Action):
     ) -> list[dict[str, Any]]:
         phone = _sender_id(tracker)
         _schedule_followup(phone, "user_request_followup", timedelta(hours=24))
-        dispatcher.utter_texts([FOLLOWUP_ACK_TEXT])
+        _emit_texts(dispatcher, [FOLLOWUP_ACK_TEXT])
         return []
 
 
@@ -521,5 +539,5 @@ class ActionDefaultFallback(Action):
         tracker: Tracker,
         domain: dict[str, Any],
     ) -> list[dict[str, Any]]:
-        dispatcher.utter_texts([FALLBACK_TEXT])
+        _emit_texts(dispatcher, [FALLBACK_TEXT])
         return []

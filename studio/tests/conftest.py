@@ -18,9 +18,6 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from truckde_shared.config import get_settings
 from truckde_shared.models import (
-    Conversation,
-    KpiEvent,
-    MessageEvent,
     Seller,
     Vehicle,
     VehiclePhoto,
@@ -31,9 +28,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.deps import get_publisher, get_session, get_storage  # noqa: E402
-from app.main import create_app  # noqa: E402
-from app.storage import LocalStorage  # noqa: E402
+from app.deps import get_session, get_storage
+from app.main import create_app
+from app.storage import LocalStorage
 
 VEHICLE_ID = uuid.UUID("c1000000-0000-4000-8000-000000000001")
 SELLER_PHONE = "+15550000001"
@@ -71,10 +68,13 @@ def _seed(session) -> uuid.UUID:
 @pytest.fixture(autouse=True)
 def _env(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "sqlite://")
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setenv("AUTH_REQUIRED", "false")
     monkeypatch.setenv("STORAGE_BACKEND", "local")
     monkeypatch.setenv("UPLOAD_DIR", str(tmp_path / "uploads"))
     monkeypatch.setenv("LLM_SERVICE_URL", "http://llm-test:8000")
     monkeypatch.setenv("WHATSAPP_TOKEN", "")
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
     monkeypatch.delenv("META_ACCESS_TOKEN", raising=False)
     monkeypatch.delenv("META_PAGE_ID", raising=False)
     monkeypatch.delenv("META_IG_USER_ID", raising=False)

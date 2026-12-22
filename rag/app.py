@@ -159,9 +159,14 @@ async def ask(body: AskRequest) -> AskResponse:
 async def ingest_endpoint(
     x_ingest_token: str | None = Header(default=None),
 ) -> IngestResponse:
+    import hmac
+
     settings = get_settings()
-    if settings.ingest_token and x_ingest_token != settings.ingest_token:
-        raise HTTPException(status_code=401, detail="invalid or missing X-Ingest-Token")
+    if settings.ingest_token:
+        if not x_ingest_token or not hmac.compare_digest(x_ingest_token, settings.ingest_token):
+            raise HTTPException(status_code=401, detail="invalid or missing X-Ingest-Token")
+    elif settings.app_env.lower() not in ("test", "dev", "development"):
+        raise HTTPException(status_code=503, detail="INGEST_TOKEN must be configured in production")
     mode = embedding_mode(settings)
     index_path = getattr(app.state, "index_path", None) or settings.faiss_index_path
     if mode == "keyword":
@@ -169,12 +174,12 @@ async def ingest_endpoint(
             count = count_documents(settings.database_url)
         except Exception as exc:
             logger.exception("ingest failed")
-            raise HTTPException(status_code=500, detail=f"ingest failed: {exc}")
+            raise HTTPException(status_code=500, detail="ingest failed") from exc
         return IngestResponse(documents=count, index_path=None, mode="keyword")
     try:
         count = run_ingest(settings.database_url, index_path)
     except Exception as exc:
         logger.exception("ingest failed")
-        raise HTTPException(status_code=500, detail=f"ingest failed: {exc}")
+        raise HTTPException(status_code=500, detail="ingest failed") from exc
     app.state.index = FaissIndex.load(index_path)
     return IngestResponse(documents=count, index_path=index_path, mode="faiss")

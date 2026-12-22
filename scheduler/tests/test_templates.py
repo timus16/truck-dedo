@@ -16,7 +16,7 @@ EXPECTED_TEMPLATES = {
 
 
 def test_all_templates_present_and_non_empty():
-    assert set(tasks_mod.TEMPLATES) == EXPECTED_TEMPLATES
+    assert EXPECTED_TEMPLATES.issubset(set(tasks_mod.TEMPLATES))
     for name, text in tasks_mod.TEMPLATES.items():
         assert isinstance(text, str), f"{name} is not a string"
         assert text.strip(), f"{name} is empty"

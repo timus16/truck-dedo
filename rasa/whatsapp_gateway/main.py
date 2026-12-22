@@ -1,4 +1,4 @@
-﻿"""WhatsApp Cloud API gateway: Meta webhook -> Rasa -> WhatsApp."""
+"""WhatsApp Cloud API gateway: Meta webhook -> Rasa -> WhatsApp."""
 
 import hashlib
 import hmac
@@ -60,9 +60,15 @@ def post_to_rasa(phone: str, text: str) -> list[dict[str, Any]]:
 
 
 def _verify_signature(raw_body: bytes, signature_header: str | None) -> bool:
-    secret = get_settings().whatsapp_app_secret
+    settings = get_settings()
+    secret = settings.whatsapp_app_secret
     if not secret:
-        return True
+        # Fail-closed outside explicit test/dev mode when no secret is configured.
+        if settings.app_env.lower() in ("test", "dev", "development"):
+            logger.warning("WHATSAPP_APP_SECRET unset; skipping signature check in %s", settings.app_env)
+            return True
+        logger.error("WHATSAPP_APP_SECRET unset in %s; rejecting webhook", settings.app_env)
+        return False
     if not signature_header or not signature_header.startswith("sha256="):
         return False
     expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
@@ -117,10 +123,11 @@ def _handle_message(message: dict[str, Any], value: dict[str, Any]) -> None:
             phone = contacts[0].get("wa_id")
         profile = contacts[0].get("profile") or {}
         if isinstance(profile, dict):
-            contact_name = profile.get("name") or ""
+            contact_name = str(profile.get("name") or "")[:160]
     if not phone:
         logger.warning("Message without sender phone ignored: %r", message.get("id"))
         return
+    phone_str = str(phone)[:32]
 
     engine = get_engine()
     conversation_id: UUID | None = None
@@ -128,11 +135,11 @@ def _handle_message(message: dict[str, Any], value: dict[str, Any]) -> None:
         with session_scope(engine) as session:
             conv = (
                 session.query(Conversation)
-                .filter(Conversation.phone_whatsapp == phone)
+                .filter(Conversation.phone_whatsapp == phone_str)
                 .one_or_none()
             )
             if conv is None:
-                conv = Conversation(phone_whatsapp=phone, state={})
+                conv = Conversation(phone_whatsapp=phone_str, state={})
                 session.add(conv)
                 session.flush()
             conversation_id = conv.id
@@ -145,48 +152,44 @@ def _handle_message(message: dict[str, Any], value: dict[str, Any]) -> None:
                     payload={"message_id": message.get("id")},
                 )
             )
-            # Task A: upsert Contact from inbound message (separate scope so a
-            # failure here never affects the conversation/message-event row).
+            # Upsert Contact on the same pooled engine (savepoint isolates errors).
             try:
-                with session_scope(
-                    make_engine(get_settings().database_url)
-                ) as contact_session:
+                with session.begin_nested():
                     contact = (
-                        contact_session.query(Contact)
-                        .filter_by(phone_whatsapp=phone)
+                        session.query(Contact)
+                        .filter_by(phone_whatsapp=phone_str)
                         .first()
                     )
                     if contact is None:
                         contact = Contact(
-                            phone_whatsapp=phone,
-                            name=contact_name or "",
+                            phone_whatsapp=phone_str,
+                            name=contact_name,
                             lead_status="lead",
                         )
                     else:
                         contact.name = contact_name or contact.name
-                        contact.updated_at = datetime.now(timezone.utc)
-                    contact_session.add(contact)
-                    contact_session.commit()
+                        contact.updated_at = datetime.now(timezone.utc)  # noqa: UP017
+                    session.add(contact)
             except Exception:
-                logger.exception("Failed to upsert contact for phone=%s", phone)
+                logger.exception("Failed to upsert contact")
     except Exception:
-        logger.exception("Failed to persist incoming message for phone=%s", phone)
+        logger.exception("Failed to persist incoming message")
 
     try:
         track(
             engine,
             "reply",
-            phone_whatsapp=phone,
+            phone_whatsapp=phone_str,
             conversation_id=conversation_id,
             metadata={"channel": "whatsapp"},
         )
     except Exception:
-        logger.exception("Failed to track reply event for phone=%s", phone)
+        logger.exception("Failed to track reply event")
 
     try:
-        replies = post_to_rasa(str(phone), str(body))
+        replies = post_to_rasa(phone_str, str(body))
     except Exception:
-        logger.exception("Rasa forward failed for phone=%s", phone)
+        logger.exception("Rasa forward failed")
         return
 
     client = build_whatsapp_client()
@@ -194,7 +197,7 @@ def _handle_message(message: dict[str, Any], value: dict[str, Any]) -> None:
         try:
             text = reply.get("text")
             if text:
-                client.send_text(str(phone), str(text))
+                client.send_text(phone_str, str(text))
                 _record_outgoing(engine, conversation_id, text=str(text))
             for attachment in reply.get("attachments") or []:
                 if not isinstance(attachment, dict):
@@ -205,12 +208,12 @@ def _handle_message(message: dict[str, Any], value: dict[str, Any]) -> None:
                 if not url:
                     continue
                 caption = attachment.get("title")
-                client.send_image(str(phone), str(url), caption=caption)
+                client.send_image(phone_str, str(url), caption=caption)
                 _record_outgoing(
                     engine, conversation_id, text=caption, payload=attachment
                 )
         except Exception:
-            logger.exception("Outgoing send failed for phone=%s", phone)
+            logger.exception("Outgoing send failed")
 
 
 def create_app() -> FastAPI:
@@ -221,9 +224,12 @@ def create_app() -> FastAPI:
     async def verify_webhook(request: Request):
         params = request.query_params
         settings = get_settings()
+        expected = settings.whatsapp_verify_token
+        provided = params.get("hub.verify_token") or ""
         if (
             params.get("hub.mode") == "subscribe"
-            and params.get("hub.verify_token") == settings.whatsapp_verify_token
+            and expected
+            and hmac.compare_digest(provided, expected)
         ):
             return PlainTextResponse(params.get("hub.challenge", ""))
         return PlainTextResponse("Forbidden", status_code=403)

@@ -2,8 +2,6 @@ import threading
 import time
 import uuid
 
-import pytest
-
 from app.repo import create_pitch
 
 VEHICLE_ID = uuid.UUID("c1000000-0000-4000-8000-000000000001")

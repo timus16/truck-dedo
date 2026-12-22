@@ -282,19 +282,63 @@ services:
         value: local
       - key: UPLOAD_DIR
         value: /app/data/uploads
+      - key: APP_ENV
+        value: production
+      - key: AUTH_REQUIRED
+        value: "true"
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SESSION_COOKIE_SECURE
+        value: "true"
+      - key: REDIS_URL
+        sync: false
+      - key: LLM_BACKEND
+        value: auto
+      - key: LLM_BASE_URL
+        value: https://integrate.api.nvidia.com/v1
+      - key: LLM_MODEL
+        value: meta/llama-3.3-70b-instruct
+      - key: LLM_API_KEY
+        sync: false
       - key: WHATSAPP_TOKEN
         sync: false
       - key: WHATSAPP_PHONE_NUMBER_ID
         sync: false
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
       - key: WHATSAPP_GRAPH_VERSION
-        value: v21.0
+        value: v23.0
       - key: META_ACCESS_TOKEN
         sync: false
       - key: META_API_VERSION
-        value: v21.0
+        value: v23.0
       - key: META_PAGE_ID
         sync: false
       - key: META_IG_USER_ID
+        sync: false
+      - key: META_APP_SECRET
+        sync: false
+      - key: META_VERIFY_TOKEN
+        sync: false
+      - key: R2_ENDPOINT_URL
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET_NAME
+        sync: false
+      - key: R2_PUBLIC_BASE_URL
+        sync: false
+      - key: CRM_DEFAULT_OWNER
+        value: sales
+      - key: CRM_STALE_DEAL_DAYS
+        value: "7"
+      - key: REP_NOTIFY_PHONE
         sync: false
       - key: STUDIO_BASE_URL
         value: https://truck-dede-studio.onrender.com

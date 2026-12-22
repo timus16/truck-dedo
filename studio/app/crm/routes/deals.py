@@ -4,11 +4,6 @@ import logging
 import uuid
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
-
 from app.crm.repo import (
     create_deal,
     get_deal,
@@ -17,6 +12,10 @@ from app.crm.repo import (
     update_deal,
 )
 from app.deps import get_session
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/crm/deals")
 logger = logging.getLogger(__name__)

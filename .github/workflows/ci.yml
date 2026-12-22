@@ -79,22 +79,21 @@ jobs:
           prometheus-client
           celery
           rasa-sdk
-          mcp
+          "mcp<2"
+          pyjwt
+          jinja2
+          python-multipart
+          numpy
 
-      - name: Run pytest
-        # tests requiring torch/faiss/haystack/rasa auto-skip when deps absent.
-        run: >
-          pytest
-          shared/tests
-          image-service/tests
-          mcp-server/tests
-          llm-service/tests
-          rag/tests
-          scheduler/tests
-          rasa/tests
-          tests
-          studio/tests
-          -q
+      - name: Run pytest per service
+        # Each service owns its own top-level `app` package; running per-suite
+        # avoids import collisions while keeping CI fast.
+        run: |
+          set -e
+          for suite in shared/tests image-service/tests mcp-server/tests llm-service/tests rag/tests scheduler/tests rasa/tests tests studio/tests; do
+            echo "=== Running $suite ==="
+            pytest "$suite" -q
+          done
 
   # ---------------------------------------------------------------------------
   # Docker build: every service builds from the repo root with its own

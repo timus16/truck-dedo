@@ -2,7 +2,6 @@
 
 from datetime import datetime
 from typing import Any
-from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -26,7 +25,7 @@ class ListingOut(BaseModel):
 
 class ListingDetail(ListingOut):
     description: str | None = None
-    pitches: list[dict] = []
+    pitches: list[dict[str, Any]] = []
 
 
 class PitchGenerateRequest(BaseModel):
@@ -77,6 +76,10 @@ class DistributionOut(BaseModel):
 class ConversationOut(BaseModel):
     id: str
     phone_whatsapp: str
+    source_channel: str = "whatsapp"
+    detected_language: str = "en"
+    active_strategy: str | None = None
+    ai_paused: bool = False
     latest_direction: str | None = None
     latest_text: str | None = None
     latest_created_at: datetime | None = None
@@ -98,6 +101,11 @@ class SendRequest(BaseModel):
 
 class SendResponse(BaseModel):
     sent: bool
+    dry_run: bool = False
+
+
+class AiToggleRequest(BaseModel):
+    paused: bool
 
 
 class HealthResponse(BaseModel):

@@ -1,4 +1,4 @@
-﻿"""Celery application for the Truck Dede scheduler.
+"""Celery application for the Truck Dede scheduler.
 
 Broker choice
 =============
@@ -45,13 +45,10 @@ from celery.schedules import crontab
 from truckde_shared.config import get_settings
 
 
-def build_broker_url(database_url: str) -> str:
-    """Translate a SQLAlchemy database URL into kombu's SQLAlchemy transport URL.
-
-    ``postgresql+psycopg://u:p@h/db`` -> ``sqlalchemy+postgresql+psycopg://u:p@h/db``.
-    URLs that already name a kombu transport (sqlalchemy+, amqp://, redis://,
-    sqs://, memory://) are passed through untouched.
-    """
+def build_broker_url(database_url: str, redis_url: str = "") -> str:
+    """Resolve Celery broker URL: prefer Redis when set, else kombu SQLAlchemy transport."""
+    if redis_url:
+        return redis_url
     already_kombu = (
         "sqlalchemy+",
         "amqp://",
@@ -63,7 +60,9 @@ def build_broker_url(database_url: str) -> str:
     )
     if database_url.startswith(already_kombu):
         return database_url
-    return "sqlalchemy+" + database_url
+    from truckde_shared.db import normalize_database_url
+
+    return "sqlalchemy+" + normalize_database_url(database_url)
 
 
 _settings = get_settings()
@@ -74,9 +73,12 @@ celery = Celery("truckdedo")
 app = celery
 
 celery.conf.update(
-    broker_url=build_broker_url(_settings.database_url),
-    # Explicit default to avoid Celery warnings about an unset result backend.
-    result_backend="rpc://",
+    broker_url=build_broker_url(_settings.database_url, _settings.redis_url),
+    result_backend=None,
+    task_ignore_result=True,
+    task_soft_time_limit=120,
+    task_time_limit=180,
+    worker_prefetch_multiplier=1,
     timezone="UTC",
     enable_utc=True,
     task_serializer="json",

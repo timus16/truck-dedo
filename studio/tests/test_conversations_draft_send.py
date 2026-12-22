@@ -1,15 +1,7 @@
-import os
 
 import httpx
-import pytest
 from sqlalchemy import select
-from sqlalchemy.orm import sessionmaker
-
-from app.deps import get_settings
-from app.storage import LocalStorage
-from app.agents.publisher import Publisher
 from truckde_shared.models import Conversation, KpiEvent, MessageEvent
-from truckde_shared.whatsapp import WhatsAppClient
 
 PHONE = "+15550000002"
 

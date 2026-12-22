@@ -3,11 +3,6 @@
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
-
 from app.crm.repo import (
     activity,
     create_contact,
@@ -17,6 +12,10 @@ from app.crm.repo import (
     update_contact,
 )
 from app.deps import get_session
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/crm/contacts")
 logger = logging.getLogger(__name__)

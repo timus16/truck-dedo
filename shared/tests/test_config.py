@@ -7,7 +7,7 @@ def test_defaults():
     s = Settings(_env_file=None)
     assert s.database_url == "postgresql+psycopg://truckdedo:truckdedo@postgres:5432/truckdedo"
     assert s.log_level == "INFO"
-    assert s.whatsapp_graph_version == "v21.0"
+    assert s.whatsapp_graph_version == "v23.0"
     assert s.rasa_url == "http://rasa:5005"
     assert s.image_service_url == "http://image-service:8001"
     assert s.mcp_server_url == "http://mcp-server:8002"
@@ -16,7 +16,7 @@ def test_defaults():
     assert s.whatsapp_gateway_url == "http://whatsapp-gateway:8003"
     assert s.llm_backend == "auto"
     assert s.vllm_model == "nvidia/Nemotron-4-3B-Instruct"
-    assert s.embedding_model == "text-embedding-3-small"
+    assert s.embedding_model == "nvidia/nv-embedqa-e5-v5"
     assert s.faiss_index_path == "data/faiss"
     assert s.rag_backend == "faiss"
     assert s.posthog_host == "https://us.i.posthog.com"

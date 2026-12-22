@@ -4,11 +4,6 @@ import logging
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
-
 from app.crm.repo import (
     create_task,
     get_task,
@@ -16,6 +11,10 @@ from app.crm.repo import (
     update_task,
 )
 from app.deps import get_session
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/crm/tasks")
 logger = logging.getLogger(__name__)
@@ -30,6 +29,17 @@ class TaskIn(BaseModel):
     due_at: datetime | None = None
     status: str = "open"
     owner_id: str = "sales"
+
+
+class TaskPatch(BaseModel):
+    contact_id: str | None = None
+    deal_id: str | None = None
+    type: str | None = None
+    title: str | None = None
+    description: str | None = None
+    due_at: datetime | None = None
+    status: str | None = None
+    owner_id: str | None = None
 
 
 class TaskOut(BaseModel):
@@ -101,6 +111,16 @@ def update_task_route(
     task_id: uuid.UUID, payload: TaskIn, session: Session = Depends(get_session)
 ) -> JSONResponse:
     task = update_task(session, task_id, payload.model_dump())
+    if task is None:
+        raise HTTPException(status_code=404, detail="task not found")
+    return JSONResponse(_task_out(task).model_dump())
+
+
+@router.patch("/{task_id}")
+def patch_task_route(
+    task_id: uuid.UUID, payload: TaskPatch, session: Session = Depends(get_session)
+) -> JSONResponse:
+    task = update_task(session, task_id, payload.model_dump(exclude_unset=True))
     if task is None:
         raise HTTPException(status_code=404, detail="task not found")
     return JSONResponse(_task_out(task).model_dump())

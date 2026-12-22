@@ -103,7 +103,7 @@ services:
       WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
       WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
       WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
-      WHATSAPP_GRAPH_VERSION: ${WHATSAPP_GRAPH_VERSION:-v21.0}
+      WHATSAPP_GRAPH_VERSION: ${WHATSAPP_GRAPH_VERSION:-v23.0}
       # Internal service URLs (container-name based).
       RASA_URL: ${RASA_URL:-http://rasa:5005}
       LLM_SERVICE_URL: ${LLM_SERVICE_URL:-http://llm-service:8000}
@@ -254,7 +254,14 @@ services:
     command: celery -A scheduler.celery_app worker --loglevel=INFO
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://truckdedo:truckdedo@postgres:5432/truckdedo}
+      REDIS_URL: ${REDIS_URL:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_GRAPH_VERSION: ${WHATSAPP_GRAPH_VERSION:-v23.0}
+      CRM_DEFAULT_OWNER: ${CRM_DEFAULT_OWNER:-sales}
+      CRM_STALE_DEAL_DAYS: ${CRM_STALE_DEAL_DAYS:-7}
+      REP_NOTIFY_PHONE: ${REP_NOTIFY_PHONE:-}
       LLM_SERVICE_URL: ${LLM_SERVICE_URL:-http://llm-service:8000}
       RAG_SERVICE_URL: ${RAG_SERVICE_URL:-http://rag-service:8004}
       POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
@@ -278,7 +285,9 @@ services:
     command: celery -A scheduler.celery_app beat --loglevel=INFO --schedule /tmp/celerybeat-schedule
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://truckdedo:truckdedo@postgres:5432/truckdedo}
+      REDIS_URL: ${REDIS_URL:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      CRM_STALE_DEAL_DAYS: ${CRM_STALE_DEAL_DAYS:-7}
       LLM_SERVICE_URL: ${LLM_SERVICE_URL:-http://llm-service:8000}
       RAG_SERVICE_URL: ${RAG_SERVICE_URL:-http://rag-service:8004}
     depends_on:
@@ -337,7 +346,7 @@ services:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
     ports:
-      - "3001:3001"
+      - "3001:3000"
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
@@ -348,8 +357,8 @@ services:
 
 
   # ---------------------------------------------------------------------------
-  # studio - operator dashboard: listings uploads, AI sales pitches,
-  # WhatsApp/social publishing, SSE live feed (host port 8005).
+  # studio - unified cloud API, AI sales agent, policy box, social media,
+  # CRM, after-sales support, and dashboard (host port 8005).
   # ---------------------------------------------------------------------------
   studio:
     build:
@@ -359,19 +368,45 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://truckdedo:truckdedo@postgres:5432/truckdedo}
+      REDIS_URL: ${REDIS_URL:-}
+      SECRET_KEY: ${SECRET_KEY:-dev-change-me}
+      APP_ENV: ${APP_ENV:-development}
+      AUTH_REQUIRED: ${AUTH_REQUIRED:-true}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@truckdede.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
       UPLOAD_DIR: ${UPLOAD_DIR:-/app/data/uploads}
+      R2_ENDPOINT_URL: ${R2_ENDPOINT_URL:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET_NAME: ${R2_BUCKET_NAME:-}
+      R2_PUBLIC_BASE_URL: ${R2_PUBLIC_BASE_URL:-}
       LLM_SERVICE_URL: ${LLM_SERVICE_URL:-http://llm-service:8000}
+      LLM_BACKEND: ${LLM_BACKEND:-auto}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://integrate.api.nvidia.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-meta/llama-3.3-70b-instruct}
+      EMBEDDINGS_URL: ${EMBEDDINGS_URL:-https://integrate.api.nvidia.com/v1}
+      EMBEDDINGS_API_KEY: ${EMBEDDINGS_API_KEY:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-nvidia/nv-embedqa-e5-v5}
       WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
       WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
-      WHATSAPP_GRAPH_VERSION: ${WHATSAPP_GRAPH_VERSION:-v21.0}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_GRAPH_VERSION: ${WHATSAPP_GRAPH_VERSION:-v23.0}
       META_ACCESS_TOKEN: ${META_ACCESS_TOKEN:-}
-      META_API_VERSION: ${META_API_VERSION:-v21.0}
+      META_API_VERSION: ${META_API_VERSION:-v23.0}
       META_PAGE_ID: ${META_PAGE_ID:-}
       META_IG_USER_ID: ${META_IG_USER_ID:-}
+      META_APP_SECRET: ${META_APP_SECRET:-}
+      META_VERIFY_TOKEN: ${META_VERIFY_TOKEN:-}
+      CRM_DEFAULT_OWNER: ${CRM_DEFAULT_OWNER:-sales}
+      CRM_STALE_DEAL_DAYS: ${CRM_STALE_DEAL_DAYS:-7}
+      REP_NOTIFY_PHONE: ${REP_NOTIFY_PHONE:-}
       STUDIO_BASE_URL: ${STUDIO_BASE_URL:-http://localhost:8005}
       POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
+      POSTHOG_HOST: ${POSTHOG_HOST:-https://us.i.posthog.com}
     ports:
       - "8005:8005"
     volumes:

@@ -6,12 +6,11 @@ the FastAPI ``get_session`` dependency).
 """
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
-
 from truckde_shared.models import (
     Broadcast,
     BroadcastRecipient,
@@ -88,7 +87,7 @@ def update_contact(session: Session, contact_id: UUID, data: dict) -> Contact | 
             setattr(contact, field, data[field])
     if "tags" in data:
         contact.tags = list(data["tags"] or [])
-    contact.updated_at = datetime.now(timezone.utc)
+    contact.updated_at = datetime.now(UTC)
     session.commit()
     session.refresh(contact)
     return contact
@@ -164,7 +163,7 @@ def update_deal(session: Session, deal_id: UUID, data: dict) -> Deal | None:
         deal.contact_id = UUID(data["contact_id"]) if data["contact_id"] else None
     if "expected_close" in data:
         deal.expected_close = data["expected_close"]
-    deal.updated_at = datetime.now(timezone.utc)
+    deal.updated_at = datetime.now(UTC)
     session.commit()
     session.refresh(deal)
     return deal
@@ -196,7 +195,7 @@ def list_tasks(
     if owner:
         stmt = stmt.where(Task.owner_id == owner)
     if overdue:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         stmt = stmt.where(
             Task.due_at.is_not(None), Task.due_at < now, Task.status != "done"
         )
@@ -220,6 +219,7 @@ def create_task(session: Session, data: dict) -> Task:
         due_at=data.get("due_at"),
         status=data.get("status", "open"),
         owner_id=data.get("owner_id", "sales"),
+        created_at=datetime.now(timezone.utc),  # noqa: UP017
     )
     session.add(task)
     session.commit()
@@ -237,7 +237,7 @@ def update_task(session: Session, task_id: UUID, data: dict) -> Task | None:
     if "status" in data:
         task.status = data["status"]
     if task.status == "done":
-        task.completed_at = datetime.now(timezone.utc)
+        task.completed_at = datetime.now(timezone.utc)  # noqa: UP017
     elif task.completed_at is not None and task.status != "done":
         task.completed_at = None
     session.commit()
@@ -306,8 +306,16 @@ def activity(session: Session, contact_id: UUID) -> list[dict]:
                 "direction": None,
             }
         )
-    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
-    items.sort(key=lambda x: x["created_at"] or epoch, reverse=True)
+
+    def _sort_key(item: dict) -> float:
+        dt = item.get("created_at")
+        if dt is None:
+            return 0.0
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)  # noqa: UP017
+        return dt.timestamp()
+
+    items.sort(key=_sort_key, reverse=True)
     return items
 
 
@@ -316,7 +324,7 @@ def activity(session: Session, contact_id: UUID) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 def list_broadcasts(session: Session) -> list[Broadcast]:
-    stmt = select(Broadcast).order_by(Broadcast.created_at.desc())
+    stmt = select(Broadcast).order_by(Broadcast.sent_at.desc().nullslast())
     return list(session.scalars(stmt).all())
 
 

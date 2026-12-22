@@ -7,9 +7,8 @@ so callers do not need to manage transactions.
 import uuid
 from typing import Any
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
-
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
 from truckde_shared.models import (
     Conversation,
     MessageEvent,
@@ -82,7 +81,7 @@ def add_photos(
 
 
 def get_listings(session: Session, status: str | None = None, limit: int = 50) -> list[Vehicle]:
-    stmt = select(Vehicle)
+    stmt = select(Vehicle).options(selectinload(Vehicle.photos))
     if status:
         stmt = stmt.where(Vehicle.status == status)
     stmt = stmt.order_by(Vehicle.created_at.desc()).limit(max(1, min(500, limit)))
@@ -112,7 +111,7 @@ def create_pitch(
         images=images or [],
         status=status,
         error=error,
-        metadata=metadata,
+        event_metadata=metadata,
     )
     session.add(pitch)
     session.commit()
@@ -126,7 +125,10 @@ def get_pitches(
     status: str | None = None,
     vehicle_id: uuid.UUID | None = None,
 ) -> list[Pitch]:
-    stmt = select(Pitch)
+    stmt = select(Pitch).options(
+        selectinload(Pitch.vehicle),
+        selectinload(Pitch.distributions),
+    )
     if channel:
         stmt = stmt.where(Pitch.channel == channel)
     if status:
@@ -149,6 +151,7 @@ def create_distribution(
     status: str = "pending",
     provider_message_id: str | None = None,
     error: str | None = None,
+    sent_at=None,
 ) -> Distribution:
     dist = Distribution(
         pitch_id=pitch_id,
@@ -157,6 +160,7 @@ def create_distribution(
         status=status,
         provider_message_id=provider_message_id,
         error=error,
+        sent_at=sent_at,
     )
     session.add(dist)
     session.commit()
@@ -171,12 +175,16 @@ def get_distributions(session: Session) -> list[Distribution]:
     return list(session.scalars(stmt).all())
 
 
-def upsert_conversation(session: Session, phone_whatsapp: str) -> Conversation:
+def upsert_conversation(
+    session: Session, phone_whatsapp: str, source_channel: str = "whatsapp"
+) -> Conversation:
     conv = session.execute(
         select(Conversation).where(Conversation.phone_whatsapp == phone_whatsapp)
     ).scalar_one_or_none()
     if conv is None:
-        conv = Conversation(phone_whatsapp=phone_whatsapp, state={})
+        conv = Conversation(
+            phone_whatsapp=phone_whatsapp, state={}, source_channel=source_channel
+        )
         session.add(conv)
         session.commit()
         session.refresh(conv)
@@ -188,9 +196,14 @@ def create_outbound_event(
     conversation: Conversation,
     text: str,
     channel: str = "whatsapp",
+    payload: dict[str, Any] | None = None,
 ) -> MessageEvent:
     event = MessageEvent(
-        conversation_id=conversation.id, direction="out", channel=channel, text=text
+        conversation_id=conversation.id,
+        direction="out",
+        channel=channel,
+        text=text,
+        payload=payload,
     )
     session.add(event)
     session.commit()
@@ -199,7 +212,7 @@ def create_outbound_event(
 
 
 def get_messages(
-    session: Session, conversation_id: uuid.UUID, limit: int = 20
+    session: Session, conversation_id: uuid.UUID, limit: int = 50
 ) -> list[MessageEvent]:
     stmt = (
         select(MessageEvent)
@@ -214,19 +227,24 @@ def list_conversations(session: Session) -> list[tuple[Conversation, MessageEven
     conversations = list(
         session.execute(select(Conversation).order_by(Conversation.updated_at.desc())).scalars().all()
     )
-    result: list[tuple[Conversation, MessageEvent | None]] = []
-    for conv in conversations:
-        latest = session.execute(
-            select(MessageEvent)
-            .where(MessageEvent.conversation_id == conv.id)
-            .order_by(MessageEvent.created_at.desc())
-            .limit(1)
-        ).scalar_one_or_none()
-        result.append((conv, latest))
-    return result
+    if not conversations:
+        return []
+    conv_ids = [c.id for c in conversations]
+    events = session.scalars(
+        select(MessageEvent)
+        .where(MessageEvent.conversation_id.in_(conv_ids))
+        .order_by(MessageEvent.created_at.desc())
+    ).all()
+    latest_by_conv: dict[uuid.UUID, MessageEvent] = {}
+    for ev in events:
+        if ev.conversation_id and ev.conversation_id not in latest_by_conv:
+            latest_by_conv[ev.conversation_id] = ev
+    return [(conv, latest_by_conv.get(conv.id)) for conv in conversations]
 
 
-def get_vehicle_contact_phone(session: Session, vehicle_id: uuid.UUID) -> str | None:
+def get_vehicle_contact_phone(session: Session, vehicle_id: uuid.UUID | None) -> str | None:
+    if vehicle_id is None:
+        return None
     loc = (
         session.execute(
             select(UserLocation)

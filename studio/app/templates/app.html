@@ -1,0 +1,869 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>{{ brand }} — AI Sales, Policy, Social Media &amp; CRM Console</title>
+  <style>
+    :root {
+      --bg:#0b1120; --sidebar:#0f172a; --card:#111827; --card2:#172033;
+      --border:#1f2937; --text:#e5e7eb; --muted:#94a3b8;
+      --accent:#3b82f6; --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --purple:#8b5cf6;
+    }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); display:flex; min-height:100vh; }
+    aside { width:235px; background:var(--sidebar); border-right:1px solid var(--border); padding:18px 12px; display:flex; flex-direction:column; gap:6px; flex-shrink:0; }
+    .brand { padding:8px 10px 14px; border-bottom:1px solid var(--border); margin-bottom:8px; }
+    .brand h2 { margin:0; font-size:17px; }
+    .brand small { color:var(--muted); font-size:11px; }
+    .nav-btn { width:100%; text-align:left; background:transparent; color:var(--muted); border:0; border-radius:8px; padding:10px 12px; cursor:pointer; font-size:13.5px; font-weight:500; }
+    .nav-btn:hover { background:#1e293b; color:#fff; }
+    .nav-btn.active { background:#1d4ed8; color:#fff; }
+    .spacer { flex:1; }
+    .user-box { border-top:1px solid var(--border); padding:12px 8px 0; font-size:12px; color:var(--muted); }
+    main { flex:1; padding:22px 26px; overflow-y:auto; max-width:1400px; }
+    h1 { margin:0 0 16px; font-size:21px; }
+    h3 { margin:0 0 10px; font-size:15px; }
+    .view { display:none; }
+    .view.active { display:block; }
+    .grid { display:grid; gap:14px; }
+    .g2 { grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); }
+    .g4 { grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
+    .kpi .label { font-size:12px; color:var(--muted); }
+    .kpi .val { font-size:26px; font-weight:700; margin-top:4px; }
+    .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    input, select, textarea { width:100%; background:#0f172a; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-size:13px; font-family:inherit; }
+    textarea { min-height:80px; resize:vertical; }
+    label { display:block; font-size:12px; color:var(--muted); margin:8px 0 4px; }
+    .btn { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:8px 14px; font-size:13px; font-weight:600; cursor:pointer; }
+    .btn.sec { background:#334155; }
+    .btn.ok { background:#16a34a; }
+    .btn.warn { background:#d97706; }
+    .btn.danger { background:#dc2626; }
+    .btn.sm { padding:5px 10px; font-size:12px; }
+    .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; background:#1e293b; color:#cbd5e1; }
+    .pill.ok { background:#14532d; color:#bbf7d0; }
+    .pill.warn { background:#78350f; color:#fde68a; }
+    .pill.bad { background:#7f1d1d; color:#fecaca; }
+    .pill.blue { background:#1e3a8a; color:#bfdbfe; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); vertical-align:top; }
+    th { color:var(--muted); font-weight:600; font-size:12px; }
+    .list-item { border:1px solid var(--border); border-radius:9px; padding:10px; margin-bottom:8px; background:var(--card2); cursor:pointer; }
+    .list-item.selected { border-color:var(--accent); }
+    .msg { padding:8px 11px; border-radius:10px; margin-bottom:8px; max-width:85%; font-size:13px; white-space:pre-wrap; }
+    .msg.in { background:#1e293b; margin-right:auto; }
+    .msg.out { background:#1d4ed8; margin-left:auto; }
+    .scroll { max-height:420px; overflow-y:auto; }
+    .kanban { display:flex; gap:12px; overflow-x:auto; padding-bottom:6px; }
+    .kcol { min-width:220px; background:var(--card2); border:1px solid var(--border); border-radius:10px; padding:10px; }
+    .kcard { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:9px; margin-top:8px; font-size:12.5px; }
+    .toast { position:fixed; bottom:18px; right:18px; background:#1e293b; border:1px solid var(--accent); padding:10px 14px; border-radius:10px; font-size:13px; display:none; z-index:99; }
+    .media-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:12px; }
+    .media-card { background:var(--card2); border:1px solid var(--border); border-radius:10px; overflow:hidden; display:flex; flex-direction:column; }
+    .media-thumb { height:125px; background:#0f172a; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:12px; overflow:hidden; }
+    .media-thumb img { width:100%; height:100%; object-fit:cover; }
+    .media-body { padding:10px; font-size:12.5px; display:flex; flex-direction:column; gap:6px; flex:1; }
+    .checks { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:6px; margin-top:6px; }
+    .checks label { display:flex; gap:6px; align-items:center; margin:0; color:var(--text); }
+    .checks input { width:auto; }
+    @media (max-width: 820px) {
+      body { flex-direction:column; }
+      aside { width:100%; flex-direction:row; flex-wrap:wrap; }
+      .spacer, .user-box { display:none; }
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="brand">
+      <h2>{{ brand }}</h2>
+      <small>NVIDIA NIM · Cloud Sales OS</small>
+    </div>
+    <button class="nav-btn active" data-tab="overview">Overview &amp; KPIs</button>
+    <button class="nav-btn" data-tab="inbox">Unified Inbox</button>
+    <button class="nav-btn" data-tab="policy">Policy &amp; Guardrails</button>
+    <button class="nav-btn" data-tab="media">Catalog &amp; Social Reels</button>
+    <button class="nav-btn" data-tab="crm">CRM &amp; Pipeline</button>
+    <button class="nav-btn" data-tab="support">After-Sales Support</button>
+    <button class="nav-btn" data-tab="audit">Audit &amp; Team</button>
+    <div class="spacer"></div>
+    <div class="user-box">
+      <div>{{ user.name }} ({{ user.role }})</div>
+      <div style="margin-top:6px"><button class="btn sec sm" id="logoutBtn">Logout</button></div>
+    </div>
+  </aside>
+
+  <main>
+    <!-- OVERVIEW -->
+    <section id="tab-overview" class="view active">
+      <div class="row" style="justify-content:space-between;margin-bottom:14px">
+        <h1 style="margin:0">Overview &amp; Live KPIs</h1>
+        <button class="btn sec sm" id="refreshOverview">Refresh</button>
+      </div>
+      <div class="grid g4" id="kpiGrid"></div>
+      <div class="grid g2" style="margin-top:14px">
+        <div class="card">
+          <h3>Language Distribution</h3>
+          <div id="langBreakdown" style="color:var(--muted);font-size:13px">Loading...</div>
+        </div>
+        <div class="card">
+          <h3>Live Ops Event Feed (SSE)</h3>
+          <div id="liveFeed" class="scroll" style="font-size:12.5px;color:var(--muted)">Waiting for live events...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- UNIFIED INBOX -->
+    <section id="tab-inbox" class="view">
+      <h1>Unified Inbox (WhatsApp · Instagram · Facebook)</h1>
+      <div class="grid" style="grid-template-columns:300px 1fr;gap:14px">
+        <div class="card scroll">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px">
+            <h3 style="margin:0">Conversations</h3>
+            <button class="btn sec sm" id="refreshConvs">Refresh</button>
+          </div>
+          <div id="convList"></div>
+        </div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px">
+            <div>
+              <strong id="activeConvTitle">Select a conversation</strong>
+              <div id="activeConvMeta" style="font-size:12px;color:var(--muted)"></div>
+            </div>
+            <div class="row">
+              <button class="btn warn sm" id="toggleAiBtn" disabled>Pause AI</button>
+              <button class="btn sec sm" id="draftBtn" disabled>AI Draft</button>
+            </div>
+          </div>
+          <div id="msgList" class="scroll" style="min-height:240px;padding:6px;background:#0b1120;border-radius:8px;border:1px solid var(--border)"></div>
+          <div style="margin-top:10px" class="row">
+            <input id="replyInput" placeholder="Write a WhatsApp reply..." style="flex:1" />
+            <button class="btn" id="sendReplyBtn" disabled>Send</button>
+          </div>
+          <div style="margin-top:10px" class="row">
+            <select id="attachMediaSelect" style="flex:1"></select>
+            <button class="btn sec sm" id="sendMediaBtn" disabled>Send Image / Video / Reel</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- POLICY BOX & GUARDRAILS -->
+    <section id="tab-policy" class="view">
+      <h1>Policy Box, Guardrails &amp; Multilingual Sales Playbooks</h1>
+      <div class="grid g2">
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <h3 style="margin:0">Active / Draft Policy</h3>
+            <span id="policyBadge" class="pill blue">—</span>
+          </div>
+          <label>Policy Name</label><input id="polName" />
+          <div class="grid" style="grid-template-columns:1fr 1fr 1fr;gap:8px">
+            <div><label>Brand Name</label><input id="polBrand" /></div>
+            <div><label>Max Discount %</label><input id="polMaxDisc" type="number" step="0.5" min="0" max="100" /></div>
+            <div><label>Max Reply Chars</label><input id="polMaxChars" type="number" min="100" max="4096" /></div>
+          </div>
+          <label>System Instructions (what the chatbot should do)</label>
+          <textarea id="polInstructions" style="min-height:110px"></textarea>
+          <label>Forbidden Terms / Claims (comma-separated hard block)</label>
+          <input id="polForbidden" placeholder="guaranteed approval, 100% free, zero risk" />
+          <label>Human Escalation Keywords (comma-separated auto-handoff)</label>
+          <input id="polEscalation" placeholder="refund, legal, fraud, manager, complaint" />
+          <label>Allowed AI Tools</label>
+          <div class="checks" id="polTools"></div>
+          <div class="row" style="margin-top:12px">
+            <button class="btn sec" id="savePolicyBtn">Save New Version</button>
+            <button class="btn ok" id="publishPolicyBtn">Publish Live</button>
+            <button class="btn warn sm" id="showVersionsBtn">Versions / Rollback</button>
+          </div>
+          <div id="versionsList" style="margin-top:10px;font-size:12px"></div>
+        </div>
+
+        <div class="card">
+          <h3>Live Sandbox Chat (Test Guardrails Before Publishing)</h3>
+          <div class="row">
+            <select id="sandboxChannel" style="width:140px">
+              <option value="whatsapp">WhatsApp</option>
+              <option value="instagram">Instagram</option>
+              <option value="facebook">Facebook</option>
+            </select>
+            <input id="sandboxMsg" placeholder="Try: 'Volvo truck ka reel bhejo' or 'I want a refund'" style="flex:1" />
+            <button class="btn" id="sandboxBtn">Test</button>
+          </div>
+          <div id="sandboxOut" style="margin-top:12px;background:#0b1120;border:1px solid var(--border);border-radius:10px;padding:12px;font-size:13px;min-height:150px;white-space:pre-wrap">Run a test message to see detected language, active sales playbook, tool calls, and guardrail result.</div>
+
+          <h3 style="margin-top:18px">Multilingual Sales Playbooks</h3>
+          <div id="playbooksList" style="font-size:12.5px"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CATALOG & SOCIAL REELS -->
+    <section id="tab-media" class="view">
+      <h1>Catalog &amp; Social Media Library (Images, Videos &amp; Reels)</h1>
+      <div class="grid g2">
+        <div class="card">
+          <h3>Upload Vehicle Listing</h3>
+          <form id="listingForm">
+            <div class="grid" style="grid-template-columns:1fr 1fr 80px;gap:8px">
+              <div><label>Make</label><input name="make" required placeholder="Tata" /></div>
+              <div><label>Model</label><input name="model" required placeholder="Prima 5530.S" /></div>
+              <div><label>Year</label><input name="year" type="number" required value="2023" /></div>
+            </div>
+            <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+              <div><label>Price</label><input name="price_usd" type="number" required value="3200000" /></div>
+              <div><label>Location</label><input name="location" placeholder="Pune, MH" /></div>
+            </div>
+            <label>Description</label><textarea name="description" style="min-height:60px"></textarea>
+            <label>Photos / Videos</label><input name="photos" type="file" multiple accept="image/*,video/*" />
+            <button class="btn" type="submit" style="margin-top:10px">Create Listing</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3>Connect Social Account &amp; Sync Reels</h3>
+          <form id="socialAcctForm">
+            <div class="grid" style="grid-template-columns:120px 1fr;gap:8px">
+              <div>
+                <label>Platform</label>
+                <select name="platform"><option value="instagram">Instagram</option><option value="facebook">Facebook</option></select>
+              </div>
+              <div><label>Account Name</label><input name="account_name" required placeholder="@truckdede.official" /></div>
+            </div>
+            <label>IG Business User ID / FB Page ID</label><input name="external_id" required />
+            <label>Meta Access Token (optional for manual cataloging)</label><input name="access_token" type="password" />
+            <button class="btn ok sm" type="submit" style="margin-top:10px">Connect Account</button>
+          </form>
+          <div id="socialAccountsList" style="margin-top:12px;font-size:12.5px"></div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+          <h3 style="margin:0">Media Library (Images · Videos · Reels)</h3>
+          <div class="row">
+            <select id="mediaFilterType" style="width:130px">
+              <option value="">All types</option>
+              <option value="reel">Reels</option>
+              <option value="video">Videos</option>
+              <option value="image">Images</option>
+            </select>
+            <button class="btn sec sm" id="refreshMediaBtn">Refresh</button>
+          </div>
+        </div>
+        <form id="addMediaForm" class="row" style="margin-bottom:12px">
+          <input name="title" placeholder="Title (e.g. Volvo FH16 Walkaround Reel)" required style="flex:1.5" />
+          <select name="media_type" style="width:110px">
+            <option value="reel">Reel</option><option value="video">Video</option><option value="image">Image</option>
+          </select>
+          <select name="platform" style="width:120px">
+            <option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="upload">Upload</option>
+          </select>
+          <input name="permalink" placeholder="Reel/Video URL or Permalink" style="flex:1.5" />
+          <button class="btn sm" type="submit">Add</button>
+        </form>
+        <div id="mediaGrid" class="media-grid"></div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h3>Vehicle Listings &amp; AI Pitches</h3>
+        <div id="listingsTable"></div>
+      </div>
+    </section>
+
+    <!-- CRM -->
+    <section id="tab-crm" class="view">
+      <h1>CRM &amp; Sales Pipeline</h1>
+      <div class="card" style="margin-bottom:14px">
+        <h3>Pipeline Kanban</h3>
+        <div id="kanbanBoard" class="kanban"></div>
+      </div>
+      <div class="grid g2">
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px">
+            <h3 style="margin:0">Contacts</h3>
+            <input id="contactSearch" placeholder="Search..." style="width:180px" />
+          </div>
+          <form id="contactForm" class="row" style="margin-bottom:10px">
+            <input name="name" placeholder="Name" required style="flex:1" />
+            <input name="phone_whatsapp" placeholder="+91..." required style="flex:1" />
+            <input name="company" placeholder="Company" style="flex:1" />
+            <button class="btn sm" type="submit">Add</button>
+          </form>
+          <div id="contactsTable" class="scroll"></div>
+        </div>
+        <div class="card">
+          <h3>Tasks &amp; Follow-Ups</h3>
+          <form id="taskForm" class="row" style="margin-bottom:10px">
+            <input name="title" placeholder="Task title" required style="flex:1.5" />
+            <select name="type" style="width:110px">
+              <option value="followup">Follow-up</option><option value="call">Call</option><option value="whatsapp">WhatsApp</option><option value="meeting">Meeting</option>
+            </select>
+            <button class="btn sm" type="submit">Add</button>
+          </form>
+          <div id="tasksList" class="scroll"></div>
+          <h3 style="margin-top:14px">Broadcast Message</h3>
+          <form id="broadcastForm">
+            <input name="tag" placeholder="Optional tag filter (blank = all contacts)" />
+            <textarea name="message" placeholder="Template-ready WhatsApp campaign message..." style="margin-top:6px;min-height:60px" required></textarea>
+            <button class="btn ok sm" type="submit" style="margin-top:8px">Queue Broadcast</button>
+          </form>
+          <div id="broadcastOut" style="margin-top:8px;font-size:12.5px;color:var(--muted)"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- AFTER-SALES SUPPORT -->
+    <section id="tab-support" class="view">
+      <h1>After-Sales Support Desk</h1>
+      <div class="grid g4" id="supportSummary" style="margin-bottom:14px"></div>
+      <div class="grid g2">
+        <div class="card">
+          <h3>Create Support Ticket</h3>
+          <form id="ticketForm">
+            <label>Subject</label><input name="subject" required placeholder="RC transfer status / Warranty claim" />
+            <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+              <div><label>Category</label>
+                <select name="category">
+                  <option value="delivery">Delivery</option><option value="documents">RC / Documents</option>
+                  <option value="warranty">Warranty</option><option value="service">Service</option>
+                  <option value="complaint">Complaint</option><option value="refund">Refund</option>
+                </select>
+              </div>
+              <div><label>Priority</label>
+                <select name="priority"><option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option><option value="low">Low</option></select>
+              </div>
+            </div>
+            <label>Description</label><textarea name="description" style="min-height:60px"></textarea>
+            <button class="btn" type="submit" style="margin-top:8px">Create Ticket</button>
+          </form>
+        </div>
+        <div class="card scroll">
+          <h3>Ticket Queue</h3>
+          <div id="ticketsList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- AUDIT & TEAM -->
+    <section id="tab-audit" class="view">
+      <h1>Policy Audit Trail &amp; Team Roles</h1>
+      <div class="grid g2">
+        <div class="card scroll">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px">
+            <h3 style="margin:0">Guardrail &amp; Tool Audit Log</h3>
+            <button class="btn sec sm" id="refreshAuditBtn">Refresh</button>
+          </div>
+          <div id="auditList"></div>
+        </div>
+        <div class="card">
+          <h3>Team &amp; RBAC Users</h3>
+          <form id="userForm" class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
+            <input name="name" placeholder="Full Name" required />
+            <input name="email" type="email" placeholder="user@company.com" required />
+            <select name="role">
+              <option value="sales_rep">Sales Rep</option><option value="support_agent">Support Agent</option>
+              <option value="sales_manager">Sales Manager</option><option value="admin">Admin</option>
+            </select>
+            <input name="password" type="password" minlength="8" placeholder="Password (8+ chars)" required />
+            <button class="btn sm" type="submit">Add User</button>
+          </form>
+          <div id="usersList"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const state = { activeConv: null, activeConvPaused: false, activePolicy: null, media: [] };
+    const TOOL_KEYS = ['search_vehicles','get_vehicle_media','create_or_update_deal','schedule_followup','create_support_ticket','escalate_to_human'];
+
+    function el(tag, attrs = {}, children = []) {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === 'class') node.className = v;
+        else if (k === 'text') node.textContent = v;
+        else if (k === 'on') Object.entries(v).forEach(([ev, fn]) => node.addEventListener(ev, fn));
+        else node.setAttribute(k, v);
+      }
+      for (const c of children) if (c) node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+      return node;
+    }
+
+    function toast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.display = 'block';
+      setTimeout(() => { t.style.display = 'none'; }, 3200);
+    }
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, opts);
+      if (res.status === 401) { window.location.href = '/login'; throw new Error('Unauthorized'); }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`);
+      return data;
+    }
+
+    // Navigation
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
+        const loaders = { overview: loadOverview, inbox: loadInbox, policy: loadPolicies, media: loadMediaTab, crm: loadCrm, support: loadSupport, audit: loadAudit };
+        if (loaders[btn.dataset.tab]) loaders[btn.dataset.tab]().catch(e => toast(e.message));
+      });
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+      await fetch('/auth/logout', { method: 'POST' });
+      window.location.href = '/login';
+    });
+
+    // Overview
+    async function loadOverview() {
+      const k = await api('/overview/kpis');
+      const grid = document.getElementById('kpiGrid');
+      grid.replaceChildren();
+      const cards = [
+        ['Contacts', k.contacts], ['Open Pipeline', k.open_pipeline.toLocaleString()],
+        ['Won Revenue', k.won_revenue.toLocaleString()], ['Open Tasks', k.open_tasks],
+        ['Conversations', k.conversations], ['AI Paused (Human)', k.ai_paused_conversations],
+        ['Guardrail Blocks', k.guardrail_blocks], ['Open Support Tickets', k.open_tickets],
+        ['Avg CSAT', k.avg_csat ?? '—'], ['Social Media Assets', k.social_media_assets],
+        ['Synced Reels', k.social_reels], ['Active Policy', k.active_policy]
+      ];
+      cards.forEach(([label, val]) => grid.appendChild(el('div', { class: 'card kpi' }, [
+        el('div', { class: 'label', text: label }),
+        el('div', { class: 'val', text: String(val), style: typeof val === 'string' && val.length > 14 ? 'font-size:14px;margin-top:8px' : '' })
+      ])));
+      const lb = document.getElementById('langBreakdown');
+      lb.replaceChildren();
+      const entries = Object.entries(k.languages || {});
+      if (!entries.length) lb.textContent = 'No conversations tracked yet.';
+      else entries.forEach(([lang, cnt]) => lb.appendChild(el('span', { class: 'pill blue', text: `${lang}: ${cnt}`, style: 'margin-right:6px' })));
+    }
+    document.getElementById('refreshOverview').addEventListener('click', () => loadOverview().catch(e => toast(e.message)));
+
+    // SSE Live Feed (strict textContent - XSS safe)
+    function startSSE() {
+      const feed = document.getElementById('liveFeed');
+      const es = new EventSource('/stream');
+      es.onmessage = (ev) => {
+        try {
+          const parsed = JSON.parse(ev.data);
+          const item = el('div', { class: 'list-item', style: 'cursor:default;font-size:12px' }, [
+            el('span', { class: 'pill blue', text: parsed.type || 'event', style: 'margin-right:6px' }),
+            document.createTextNode(JSON.stringify(parsed.payload || parsed).slice(0, 220))
+          ]);
+          feed.prepend(item);
+        } catch (_e) {}
+      };
+    }
+
+    // Unified Inbox
+    async function loadInbox() {
+      const [convs, media] = await Promise.all([api('/conversations'), api('/social/media')]);
+      state.media = media;
+      const sel = document.getElementById('attachMediaSelect');
+      sel.replaceChildren(el('option', { value: '', text: 'Select image / video / Reel to send...' }));
+      media.forEach(m => sel.appendChild(el('option', { value: m.id, text: `[${m.media_type.toUpperCase()}] ${m.title || m.platform}` })));
+
+      const list = document.getElementById('convList');
+      list.replaceChildren();
+      convs.forEach(c => {
+        const card = el('div', { class: `list-item ${state.activeConv === c.phone_whatsapp ? 'selected' : ''}`, on: { click: () => openConv(c) } }, [
+          el('div', { class: 'row', style: 'justify-content:space-between' }, [
+            el('strong', { text: c.phone_whatsapp }),
+            el('span', { class: `pill ${c.ai_paused ? 'warn' : 'ok'}`, text: c.ai_paused ? 'Human' : c.detected_language })
+          ]),
+          el('div', { text: (c.latest_text || '').slice(0, 70), style: 'font-size:12px;color:var(--muted);margin-top:4px' })
+        ]);
+        list.appendChild(card);
+      });
+    }
+
+    async function openConv(c) {
+      state.activeConv = c.phone_whatsapp;
+      state.activeConvPaused = !!c.ai_paused;
+      document.getElementById('activeConvTitle').textContent = c.phone_whatsapp;
+      document.getElementById('activeConvMeta').textContent = `Channel: ${c.source_channel} · Language: ${c.detected_language} · Strategy: ${c.active_strategy || 'default'}`;
+      const tbtn = document.getElementById('toggleAiBtn');
+      tbtn.disabled = false;
+      tbtn.textContent = state.activeConvPaused ? 'Resume AI' : 'Pause AI';
+      document.getElementById('draftBtn').disabled = false;
+      document.getElementById('sendReplyBtn').disabled = false;
+      document.getElementById('sendMediaBtn').disabled = false;
+      const msgs = await api(`/conversations/${encodeURIComponent(c.phone_whatsapp)}/messages`);
+      const box = document.getElementById('msgList');
+      box.replaceChildren();
+      msgs.forEach(m => box.appendChild(el('div', { class: `msg ${m.direction === 'out' ? 'out' : 'in'}`, text: m.text || '' })));
+      box.scrollTop = box.scrollHeight;
+    }
+
+    document.getElementById('refreshConvs').addEventListener('click', () => loadInbox().catch(e => toast(e.message)));
+    document.getElementById('toggleAiBtn').addEventListener('click', async () => {
+      if (!state.activeConv) return;
+      const res = await api(`/conversations/${encodeURIComponent(state.activeConv)}/ai-toggle`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paused: !state.activeConvPaused })
+      });
+      state.activeConvPaused = res.ai_paused;
+      document.getElementById('toggleAiBtn').textContent = res.ai_paused ? 'Resume AI' : 'Pause AI';
+      toast(res.ai_paused ? 'AI paused — human takeover active' : 'AI auto-replies resumed');
+      loadInbox();
+    });
+    document.getElementById('draftBtn').addEventListener('click', async () => {
+      if (!state.activeConv) return;
+      const res = await api(`/conversations/${encodeURIComponent(state.activeConv)}/draft`, { method: 'POST' });
+      document.getElementById('replyInput').value = res.draft;
+    });
+    document.getElementById('sendReplyBtn').addEventListener('click', async () => {
+      const text = document.getElementById('replyInput').value.trim();
+      if (!state.activeConv || !text) return;
+      await api(`/conversations/${encodeURIComponent(state.activeConv)}/send`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text })
+      });
+      document.getElementById('replyInput').value = '';
+      toast('Reply sent');
+      openConv({ phone_whatsapp: state.activeConv, ai_paused: state.activeConvPaused, source_channel: 'whatsapp', detected_language: '' });
+    });
+    document.getElementById('sendMediaBtn').addEventListener('click', async () => {
+      const assetId = document.getElementById('attachMediaSelect').value;
+      if (!state.activeConv || !assetId) return toast('Pick a media item first');
+      const res = await api(`/social/media/${assetId}/send-whatsapp`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: state.activeConv })
+      });
+      toast(`Sent via WhatsApp (${res.mode}${res.dry_run ? ' - dry run' : ''})`);
+      openConv({ phone_whatsapp: state.activeConv, ai_paused: state.activeConvPaused, source_channel: 'whatsapp', detected_language: '' });
+    });
+
+    // Policy Box & Playbooks
+    async function loadPolicies() {
+      const [policies, playbooks] = await Promise.all([api('/policies'), api('/playbooks')]);
+      const p = policies[0];
+      state.activePolicy = p;
+      const toolsDiv = document.getElementById('polTools');
+      toolsDiv.replaceChildren();
+      if (p) {
+        document.getElementById('policyBadge').textContent = `${p.status.toUpperCase()} v${p.version}`;
+        document.getElementById('polName').value = p.name;
+        document.getElementById('polBrand').value = p.brand_name;
+        document.getElementById('polMaxDisc').value = p.max_discount_pct;
+        document.getElementById('polMaxChars').value = p.max_reply_chars;
+        document.getElementById('polInstructions').value = p.system_instructions;
+        document.getElementById('polForbidden').value = (p.forbidden_terms || []).join(', ');
+        document.getElementById('polEscalation').value = (p.escalation_keywords || []).join(', ');
+        TOOL_KEYS.forEach(tk => {
+          const cb = el('input', { type: 'checkbox', 'data-tool': tk });
+          cb.checked = p.tool_permissions?.[tk] !== false;
+          toolsDiv.appendChild(el('label', {}, [cb, document.createTextNode(tk)]));
+        });
+      }
+      const pbl = document.getElementById('playbooksList');
+      pbl.replaceChildren();
+      playbooks.forEach(pb => pbl.appendChild(el('div', { class: 'list-item', style: 'cursor:default' }, [
+        el('div', { class: 'row', style: 'justify-content:space-between' }, [
+          el('strong', { text: pb.name }),
+          el('span', { class: 'pill blue', text: `${pb.language} · ${pb.currency}` })
+        ]),
+        el('div', { text: pb.strategy_prompt, style: 'color:var(--muted);margin-top:4px' })
+      ])));
+    }
+
+    function readPolicyForm() {
+      const perms = {};
+      document.querySelectorAll('#polTools input[data-tool]').forEach(cb => { perms[cb.dataset.tool] = cb.checked; });
+      return {
+        name: document.getElementById('polName').value.trim(),
+        brand_name: document.getElementById('polBrand').value.trim(),
+        max_discount_pct: parseFloat(document.getElementById('polMaxDisc').value || '5'),
+        max_reply_chars: parseInt(document.getElementById('polMaxChars').value || '1200', 10),
+        system_instructions: document.getElementById('polInstructions').value,
+        forbidden_terms: document.getElementById('polForbidden').value.split(',').map(s => s.trim()).filter(Boolean),
+        escalation_keywords: document.getElementById('polEscalation').value.split(',').map(s => s.trim()).filter(Boolean),
+        tool_permissions: perms,
+      };
+    }
+
+    document.getElementById('savePolicyBtn').addEventListener('click', async () => {
+      if (!state.activePolicy) return;
+      const updated = await api(`/policies/${state.activePolicy.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(readPolicyForm())
+      });
+      toast(`Saved policy v${updated.version}`);
+      loadPolicies();
+    });
+    document.getElementById('publishPolicyBtn').addEventListener('click', async () => {
+      if (!state.activePolicy) return;
+      await api(`/policies/${state.activePolicy.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(readPolicyForm())
+      });
+      const pub = await api(`/policies/${state.activePolicy.id}/publish`, { method: 'POST' });
+      toast(`Published live v${pub.version}`);
+      loadPolicies();
+    });
+    document.getElementById('showVersionsBtn').addEventListener('click', async () => {
+      if (!state.activePolicy) return;
+      const vers = await api(`/policies/${state.activePolicy.id}/versions`);
+      const box = document.getElementById('versionsList');
+      box.replaceChildren();
+      vers.forEach(v => box.appendChild(el('div', { class: 'row', style: 'justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border)' }, [
+        document.createTextNode(`v${v.version} by ${v.created_by || 'system'}`),
+        el('button', { class: 'btn sec sm', text: 'Rollback', on: { click: async () => {
+          await api(`/policies/${state.activePolicy.id}/rollback/${v.version}`, { method: 'POST' });
+          toast(`Rolled back to v${v.version}`);
+          loadPolicies();
+        }}})
+      ])));
+    });
+    document.getElementById('sandboxBtn').addEventListener('click', async () => {
+      const message = document.getElementById('sandboxMsg').value.trim();
+      if (!message) return;
+      const res = await api('/policies/sandbox', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message,
+          channel: document.getElementById('sandboxChannel').value,
+          policy_id: state.activePolicy?.id || null,
+          draft_override: readPolicyForm(),
+        })
+      });
+      document.getElementById('sandboxOut').textContent =
+        `[Language: ${res.language}] [Strategy: ${res.strategy}] [Action: ${res.action}] [Backend: ${res.backend}]\n` +
+        `Triggered rules: ${(res.triggered_rules || []).join(', ') || 'none'}\n` +
+        `Tool calls: ${(res.tool_calls || []).map(t => t.name).join(', ') || 'none'}\n` +
+        `Media attached: ${(res.media || []).length}\n\n` +
+        `Reply:\n${res.reply}`;
+    });
+
+    // Catalog & Social Media
+    async function loadMediaTab() {
+      const mtype = document.getElementById('mediaFilterType').value;
+      const [accts, media, listings] = await Promise.all([
+        api('/social/accounts'),
+        api(`/social/media${mtype ? `?media_type=${encodeURIComponent(mtype)}` : ''}`),
+        api('/listings')
+      ]);
+      const acctBox = document.getElementById('socialAccountsList');
+      acctBox.replaceChildren();
+      accts.forEach(a => acctBox.appendChild(el('div', { class: 'row', style: 'justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)' }, [
+        el('div', {}, [el('strong', { text: `${a.platform.toUpperCase()} — ${a.account_name}` }), el('span', { class: `pill ${a.status === 'connected' ? 'ok' : 'bad'}`, text: a.status, style: 'margin-left:6px' })]),
+        el('button', { class: 'btn sec sm', text: 'Sync Now', on: { click: async () => {
+          const r = await api(`/social/accounts/${a.id}/sync`, { method: 'POST' });
+          toast(r.error ? `Sync issue: ${r.error}` : `Synced ${r.synced} items`);
+          loadMediaTab();
+        }}})
+      ])));
+
+      const mgrid = document.getElementById('mediaGrid');
+      mgrid.replaceChildren();
+      if (!media.length) mgrid.appendChild(el('div', { text: 'No media assets yet. Connect Instagram/Facebook and sync, or add a Reel link above.', style: 'color:var(--muted)' }));
+      media.forEach(m => {
+        const thumb = m.thumbnail_url && m.thumbnail_url.startsWith('http')
+          ? el('div', { class: 'media-thumb' }, [el('img', { src: m.thumbnail_url, alt: m.title || m.media_type })])
+          : el('div', { class: 'media-thumb', text: m.media_type.toUpperCase() });
+        mgrid.appendChild(el('div', { class: 'media-card' }, [
+          thumb,
+          el('div', { class: 'media-body' }, [
+            el('div', { class: 'row', style: 'justify-content:space-between' }, [
+              el('span', { class: 'pill blue', text: m.media_type }),
+              el('span', { class: 'pill', text: m.platform })
+            ]),
+            el('strong', { text: m.title || 'Untitled' }),
+            m.permalink ? el('a', { href: m.permalink, target: '_blank', rel: 'noopener noreferrer', text: 'Open link', style: 'color:#60a5fa;font-size:12px' }) : null
+          ])
+        ]));
+      });
+
+      const lt = document.getElementById('listingsTable');
+      lt.replaceChildren();
+      const table = el('table', {}, [el('thead', {}, [el('tr', {}, [
+        el('th', { text: 'Vehicle' }), el('th', { text: 'Price' }), el('th', { text: 'Location' }), el('th', { text: 'Status' }), el('th', { text: 'Actions' })
+      ])])]);
+      const tbody = el('tbody');
+      listings.forEach(v => tbody.appendChild(el('tr', {}, [
+        el('td', { text: `${v.year} ${v.make} ${v.model}` }),
+        el('td', { text: Number(v.price_usd).toLocaleString() }),
+        el('td', { text: v.location || '—' }),
+        el('td', {}, [el('span', { class: 'pill ok', text: v.status })]),
+        el('td', {}, [el('button', { class: 'btn sec sm', text: 'Generate Pitches', on: { click: async () => {
+          await api('/pitches/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ vehicle_id: v.id }) });
+          toast('Generated AI pitches for WhatsApp, FB, IG');
+        }}})])
+      ])));
+      table.appendChild(tbody);
+      lt.appendChild(table);
+    }
+
+    document.getElementById('refreshMediaBtn').addEventListener('click', () => loadMediaTab().catch(e => toast(e.message)));
+    document.getElementById('mediaFilterType').addEventListener('change', () => loadMediaTab().catch(e => toast(e.message)));
+    document.getElementById('listingForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await api('/listings', { method: 'POST', body: new FormData(e.target) });
+      e.target.reset(); toast('Listing uploaded'); loadMediaTab();
+    });
+    document.getElementById('socialAcctForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = Object.fromEntries(new FormData(e.target).entries());
+      await api('/social/accounts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fd) });
+      e.target.reset(); toast('Social account connected'); loadMediaTab();
+    });
+    document.getElementById('addMediaForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = Object.fromEntries(new FormData(e.target).entries());
+      await api('/social/media', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fd) });
+      e.target.reset(); toast('Media item added'); loadMediaTab();
+    });
+
+    // CRM
+    async function loadCrm() {
+      const q = document.getElementById('contactSearch').value.trim();
+      const [pipeline, contacts, tasks] = await Promise.all([
+        api('/crm/pipeline'),
+        api(`/crm/contacts${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+        api('/crm/tasks')
+      ]);
+      const kb = document.getElementById('kanbanBoard');
+      kb.replaceChildren();
+      pipeline.forEach(col => {
+        const colEl = el('div', { class: 'kcol' }, [
+          el('div', { class: 'row', style: 'justify-content:space-between' }, [
+            el('strong', { text: col.stage.name }),
+            el('span', { class: 'pill', text: String(col.deals.length) })
+          ])
+        ]);
+        col.deals.forEach(d => colEl.appendChild(el('div', { class: 'kcard' }, [
+          el('div', { text: d.title, style: 'font-weight:600' }),
+          el('div', { text: `${Number(d.value_usd || 0).toLocaleString()} · ${d.owner_id || 'sales'}`, style: 'color:var(--muted);margin-top:4px' })
+        ])));
+        kb.appendChild(colEl);
+      });
+
+      const ct = document.getElementById('contactsTable');
+      ct.replaceChildren();
+      const table = el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Name' }), el('th', { text: 'Phone' }), el('th', { text: 'Status' })])])]);
+      const tbody = el('tbody');
+      contacts.forEach(c => tbody.appendChild(el('tr', {}, [
+        el('td', { text: c.name || '—' }),
+        el('td', { text: c.phone_whatsapp }),
+        el('td', {}, [el('span', { class: 'pill blue', text: c.lead_status })])
+      ])));
+      table.appendChild(tbody); ct.appendChild(table);
+
+      const tl = document.getElementById('tasksList');
+      tl.replaceChildren();
+      tasks.forEach(t => {
+        const cb = el('input', { type: 'checkbox', style: 'width:auto' });
+        cb.checked = t.status === 'done';
+        cb.addEventListener('change', async () => {
+          await api(`/crm/tasks/${t.id}`, {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: cb.checked ? 'done' : 'open' })
+          });
+          loadCrm();
+        });
+        tl.appendChild(el('div', { class: 'row', style: 'padding:6px 0;border-bottom:1px solid var(--border);justify-content:space-between' }, [
+          el('label', { style: 'display:flex;gap:8px;align-items:center;margin:0;color:var(--text)' }, [cb, document.createTextNode(t.title)]),
+          el('span', { class: `pill ${t.status === 'done' ? 'ok' : (t.status === 'overdue' ? 'bad' : 'warn')}`, text: t.status })
+        ]));
+      });
+    }
+
+    let searchTimer = null;
+    document.getElementById('contactSearch').addEventListener('input', () => {
+      clearTimeout(searchTimer); searchTimer = setTimeout(() => loadCrm().catch(e => toast(e.message)), 250);
+    });
+    document.getElementById('contactForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await api('/crm/contacts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
+      e.target.reset(); toast('Contact saved'); loadCrm();
+    });
+    document.getElementById('taskForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await api('/crm/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
+      e.target.reset(); toast('Task added'); loadCrm();
+    });
+    document.getElementById('broadcastForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = Object.fromEntries(new FormData(e.target));
+      const res = await api('/crm/broadcast', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: fd.message, tag: fd.tag || null, contact_ids: [] })
+      });
+      document.getElementById('broadcastOut').textContent = `Queued broadcast ${res.broadcast_id} for ${res.total} recipient(s).`;
+      e.target.reset();
+    });
+
+    // After-Sales Support
+    async function loadSupport() {
+      const [sum, tickets] = await Promise.all([api('/support/summary'), api('/support/tickets')]);
+      const sbox = document.getElementById('supportSummary');
+      sbox.replaceChildren();
+      [['Total Tickets', sum.total], ['Open', sum.open], ['SLA Breached', sum.sla_breached], ['Avg CSAT', sum.avg_csat ?? '—']]
+        .forEach(([l, v]) => sbox.appendChild(el('div', { class: 'card kpi' }, [el('div', { class: 'label', text: l }), el('div', { class: 'val', text: String(v) })])));
+
+      const list = document.getElementById('ticketsList');
+      list.replaceChildren();
+      if (!tickets.length) list.textContent = 'No support tickets yet.';
+      tickets.forEach(t => list.appendChild(el('div', { class: 'list-item', style: 'cursor:default' }, [
+        el('div', { class: 'row', style: 'justify-content:space-between' }, [
+          el('strong', { text: `${t.ticket_number} · ${t.subject}` }),
+          el('span', { class: `pill ${t.status === 'resolved' ? 'ok' : (t.sla_breached ? 'bad' : 'warn')}`, text: t.sla_breached ? 'SLA BREACH' : t.status })
+        ]),
+        el('div', { text: `${t.category} · ${t.priority} · ${t.contact_phone || 'unlinked'}`, style: 'font-size:12px;color:var(--muted);margin:4px 0' }),
+        t.status !== 'resolved' ? el('button', { class: 'btn ok sm', text: 'Resolve + Send CSAT', on: { click: async () => {
+          await api(`/support/tickets/${t.id}/resolve`, { method: 'POST' });
+          toast('Ticket resolved & CSAT sent'); loadSupport();
+        }}}) : el('span', { class: 'pill ok', text: t.csat_score ? `CSAT: ${t.csat_score}/5` : 'Awaiting CSAT' })
+      ])));
+    }
+    document.getElementById('ticketForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await api('/support/tickets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
+      e.target.reset(); toast('Support ticket created'); loadSupport();
+    });
+
+    // Audit & Team
+    async function loadAudit() {
+      const [audits, users] = await Promise.all([api('/policies/audit'), api('/auth/users').catch(() => [])]);
+      const al = document.getElementById('auditList');
+      al.replaceChildren();
+      if (!audits.length) al.textContent = 'No policy audit events yet.';
+      audits.forEach(a => al.appendChild(el('div', { class: 'list-item', style: 'cursor:default;font-size:12px' }, [
+        el('div', { class: 'row', style: 'justify-content:space-between' }, [
+          el('span', { class: `pill ${a.action === 'block' ? 'bad' : (a.action === 'escalate' ? 'warn' : 'ok')}`, text: a.action }),
+          el('span', { text: `${a.language || ''} · ${a.channel || ''}`, style: 'color:var(--muted)' })
+        ]),
+        el('div', { text: a.reason || a.output_excerpt || '', style: 'margin-top:4px;color:var(--muted)' })
+      ])));
+
+      const ul = document.getElementById('usersList');
+      ul.replaceChildren();
+      users.forEach(u => ul.appendChild(el('div', { class: 'row', style: 'justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px' }, [
+        el('span', { text: `${u.name} (${u.email})` }),
+        el('span', { class: 'pill blue', text: u.role })
+      ])));
+    }
+    document.getElementById('refreshAuditBtn').addEventListener('click', () => loadAudit().catch(e => toast(e.message)));
+    document.getElementById('userForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/auth/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
+        e.target.reset(); toast('User created'); loadAudit();
+      } catch (err) { toast(err.message); }
+    });
+
+    // Boot
+    loadOverview().catch(e => toast(e.message));
+    startSSE();
+  </script>
+</body>
+</html>

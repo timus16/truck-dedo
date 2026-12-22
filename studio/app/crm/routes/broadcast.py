@@ -3,11 +3,6 @@
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
-
 from app.crm.repo import (
     create_broadcast,
     create_broadcast_recipients,
@@ -15,6 +10,10 @@ from app.crm.repo import (
     list_contacts,
 )
 from app.deps import get_session
+from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/crm/broadcast")
 logger = logging.getLogger(__name__)
@@ -22,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 class BroadcastIn(BaseModel):
     message: str
-    contact_ids: list[str] = Field(default_factory=list)
+    contact_ids: list[str] | None = None
     tag: str | None = None
 
 
@@ -30,13 +29,13 @@ class BroadcastIn(BaseModel):
 def create_broadcast_route(
     payload: BroadcastIn, session: Session = Depends(get_session)
 ) -> JSONResponse:
-    contact_ids = list(payload.contact_ids)
+    contact_ids = list(payload.contact_ids or [])
     tag = payload.tag
     if not contact_ids and not tag:
-        contacts = list_contacts(session, limit=1000)
+        contacts = list_contacts(session, limit=500)
         contact_ids = [str(c.id) for c in contacts]
     elif tag and not contact_ids:
-        contacts = list_contacts(session, tag=tag, limit=1000)
+        contacts = list_contacts(session, tag=tag, limit=500)
         contact_ids = [str(c.id) for c in contacts]
 
     broadcast = create_broadcast(session, payload.message, sent_by="sales")

@@ -11,6 +11,7 @@ TARGETS = [
     ("mcp-server", "http://localhost:8002"),
     ("llm-service", "http://localhost:8000"),
     ("rag-service", "http://localhost:8004"),
+    ("studio", "http://localhost:8005"),
 ]
 
 

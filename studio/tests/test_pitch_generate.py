@@ -1,8 +1,6 @@
 import uuid
 
 import httpx
-import pytest
-
 from app.repo import get_pitches
 
 VEHICLE_ID = uuid.UUID("c1000000-0000-4000-8000-000000000001")

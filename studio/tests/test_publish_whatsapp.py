@@ -1,13 +1,11 @@
 import os
 import uuid
 
-import pytest
-from sqlalchemy import select
-
+from app.agents.publisher import Publisher
 from app.deps import get_publisher, get_settings
 from app.repo import create_pitch
 from app.storage import LocalStorage
-from app.agents.publisher import Publisher
+from sqlalchemy import select
 from truckde_shared.models import KpiEvent, MessageEvent
 from truckde_shared.whatsapp import WhatsAppClient
 
@@ -28,8 +26,8 @@ def test_publish_whatsapp_dry_run(app_client, session_factory):
     with app_client(overrides) as c:
         resp = c.post(f"/publish/{pitch_id}", json={})
     assert resp.status_code == 200
-    dists = resp.json()
-    assert dists[0]["status"] == "sent"
+    dist = resp.json()
+    assert dist["status"] == "sent"
     with session_factory() as s:
         outs = s.execute(select(MessageEvent).where(MessageEvent.direction == "out")).scalars().all()
         assert any(o.text == "Body text" for o in outs)
@@ -45,6 +43,6 @@ def test_publish_whatsapp_real_client(app_client, session_factory, fake_whatsapp
     with app_client(overrides) as c:
         resp = c.post(f"/publish/{pitch_id}", json={})
     assert resp.status_code == 200
-    dists = resp.json()
-    assert dists[0]["status"] == "sent"
-    assert dists[0]["provider_message_id"] == "msg_123"
+    dist = resp.json()
+    assert dist["status"] == "sent"
+    assert dist["provider_message_id"] == "msg_123"

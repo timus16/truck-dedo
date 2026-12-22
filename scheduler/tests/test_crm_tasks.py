@@ -53,6 +53,10 @@ def _seed_contact(session, phone, name):
 
 def test_crm_due_tasks_sends_reminder(engine, monkeypatch):
     monkeypatch.setattr(tasks_mod, "WhatsAppClient", RecordingClient)
+    monkeypatch.setenv("REP_NOTIFY_PHONE", "+15550199999")
+    from truckde_shared.config import get_settings
+
+    get_settings.cache_clear()
     now = datetime.now(UTC)
     with session_scope(engine) as s:
         contact = _seed_contact(s, "+15550101001", "Amina")
@@ -68,13 +72,14 @@ def test_crm_due_tasks_sends_reminder(engine, monkeypatch):
     result = tasks_mod.crm_due_tasks.apply()
     assert result.successful()
     assert result.get() == {"scanned": 1, "sent": 1, "failed": 0}
-    assert RecordingClient.calls == [("+15550101001", "CRM reminder: Reminder")]
+    assert RecordingClient.calls == [
+        ("+15550199999", "[Internal CRM Task Due] Reminder (owner: sales)")
+    ]
     with session_scope(engine) as s:
         task = s.execute(select(Task).where(Task.title == "Reminder")).scalar_one()
-        assert task.status == "done"
-        assert task.completed_at is not None
+        assert task.status == "overdue"
         kpis = s.execute(
-            select(KpiEvent).where(KpiEvent.event_type == "reply")
+            select(KpiEvent).where(KpiEvent.event_type == "followup_sent")
         ).scalars().all()
         assert len(kpis) == 1
 
@@ -105,6 +110,10 @@ def test_crm_due_tasks_not_due_untouched(engine, monkeypatch):
 
 def test_crm_due_tasks_failure_attempts(engine, monkeypatch):
     monkeypatch.setattr(tasks_mod, "WhatsAppClient", FailingClient)
+    monkeypatch.setenv("REP_NOTIFY_PHONE", "+15550199999")
+    from truckde_shared.config import get_settings
+
+    get_settings.cache_clear()
     now = datetime.now(UTC)
     with session_scope(engine) as s:
         contact = _seed_contact(s, "+15550101003", "Wei")
@@ -123,7 +132,7 @@ def test_crm_due_tasks_failure_attempts(engine, monkeypatch):
     assert result.get() == {"scanned": 1, "sent": 0, "failed": 1}
     with session_scope(engine) as s:
         task = s.execute(select(Task).where(Task.title == "Failing")).scalar_one()
-        assert task.status == "open"
+        assert task.status == "overdue"
         assert task.attempts == 1
         assert task.last_error is not None
         assert "boom" in task.last_error
@@ -132,6 +141,10 @@ def test_crm_due_tasks_failure_attempts(engine, monkeypatch):
 
 def test_crm_due_tasks_attempts_3_overdue(engine, monkeypatch):
     monkeypatch.setattr(tasks_mod, "WhatsAppClient", FailingClient)
+    monkeypatch.setenv("REP_NOTIFY_PHONE", "+15550199999")
+    from truckde_shared.config import get_settings
+
+    get_settings.cache_clear()
     now = datetime.now(UTC)
     with session_scope(engine) as s:
         contact = _seed_contact(s, "+15550101004", "Amina")

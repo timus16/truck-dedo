@@ -333,7 +333,7 @@ ON CONFLICT (id) DO NOTHING;
 INSERT INTO follow_ups (id, conversation_id, phone_whatsapp, template, scheduled_at, status, attempts, sent_at) VALUES
     ('0b800000-0000-4000-8000-000000000001', '0a700000-0000-4000-8000-000000000001', '+15550100201', 'photo_request_followup',  now() + interval '24 hours', 'pending', 0, NULL),
     ('0b800000-0000-4000-8000-000000000002', '0a700000-0000-4000-8000-000000000002', '+15550100101', 'seller_request_followup', now() + interval '24 hours', 'pending', 0, NULL),
-    ('0b800000-0000-4000-8000-000000000003', '+15550100204', '+15550100204', 'group_join_followup', now() + interval '48 hours', 'pending', 0, NULL),
+    ('0b800000-0000-4000-8000-000000000003', NULL, '+15550100204', 'group_join_followup', now() + interval '48 hours', 'pending', 0, NULL),
     ('0b800000-0000-4000-8000-000000000004', NULL, '+15550100301', 'photo_request_followup', now() + interval '12 hours', 'pending', 0, NULL),
     ('0b800000-0000-4000-8000-000000000005', NULL, '+15550100302', 'seller_request_followup', now() + interval '6 hours',  'pending', 1, NULL),
     ('0b800000-0000-4000-8000-000000000006', NULL, '+15550100303', 're_engagement',           now() + interval '72 hours', 'pending', 0, NULL),
@@ -344,18 +344,18 @@ INSERT INTO follow_ups (id, conversation_id, phone_whatsapp, template, scheduled
 ON CONFLICT (id) DO NOTHING;
 
 -- Sample KPI events --------------------------------------------------------------
-INSERT INTO kpi_events (event_type, conversation_id, phone_whatsapp, metadata) VALUES
-    ('reply',          '0a700000-0000-4000-8000-000000000001', '+15550100201', '{"intent": "greet", "direction": "in"}'),
-    ('reply',          '0a700000-0000-4000-8000-000000000001', '+15550100201', '{"intent": "request_photos", "direction": "in"}'),
-    ('reply',          '0a700000-0000-4000-8000-000000000002', '+15550100101', '{"intent": "provide_seller_details", "direction": "in"}'),
-    ('reply',          '0a700000-0000-4000-8000-000000000003', '+15550100202', '{"intent": "share_location", "direction": "in"}'),
-    ('photo_sent',     '0a700000-0000-4000-8000-000000000001', '+15550100201', '{"vehicle_id": "b2000000-0000-4000-8000-000000000001", "count": 3}'),
-    ('photo_sent',     NULL, NULL, '{"vehicle_id": "b2000000-0000-4000-8000-000000000002", "count": 3}'),
-    ('seller_request', '0a700000-0000-4000-8000-000000000002', '+15550100101', '{"seller_request_id": "d4000000-0000-4000-8000-000000000001"}'),
-    ('group_join',     '0a700000-0000-4000-8000-000000000003', '+15550100202', '{"member_id": "e5000000-0000-4000-8000-000000000002"}'),
-    ('followup_sent',  '0b800000-0000-4000-8000-000000000007', '+15550100201', '{"template": "photo_request_followup", "follow_up_id": "0b800000-0000-4000-8000-000000000007"}'),
-    ('followup_sent',  '0b800000-0000-4000-8000-000000000008', '+15550100202', '{"template": "location_followup", "follow_up_id": "0b800000-0000-4000-8000-000000000008"}')
-ON CONFLICT DO NOTHING;
+INSERT INTO kpi_events (id, event_type, conversation_id, phone_whatsapp, metadata) VALUES
+    (1,  'reply',          '0a700000-0000-4000-8000-000000000001', '+15550100201', '{"intent": "greet", "direction": "in"}'),
+    (2,  'reply',          '0a700000-0000-4000-8000-000000000001', '+15550100201', '{"intent": "request_photos", "direction": "in"}'),
+    (3,  'reply',          '0a700000-0000-4000-8000-000000000002', '+15550100101', '{"intent": "provide_seller_details", "direction": "in"}'),
+    (4,  'reply',          '0a700000-0000-4000-8000-000000000003', '+15550100202', '{"intent": "share_location", "direction": "in"}'),
+    (5,  'photo_sent',     '0a700000-0000-4000-8000-000000000001', '+15550100201', '{"vehicle_id": "b2000000-0000-4000-8000-000000000001", "count": 3}'),
+    (6,  'photo_sent',     NULL, NULL, '{"vehicle_id": "b2000000-0000-4000-8000-000000000002", "count": 3}'),
+    (7,  'seller_request', '0a700000-0000-4000-8000-000000000002', '+15550100101', '{"seller_request_id": "d4000000-0000-4000-8000-000000000001"}'),
+    (8,  'group_join',     '0a700000-0000-4000-8000-000000000003', '+15550100202', '{"member_id": "e5000000-0000-4000-8000-000000000002"}'),
+    (9,  'followup_sent',  '0a700000-0000-4000-8000-000000000001', '+15550100201', '{"template": "photo_request_followup", "follow_up_id": "0b800000-0000-4000-8000-000000000007"}'),
+    (10, 'followup_sent',  '0a700000-0000-4000-8000-000000000003', '+15550100202', '{"template": "location_followup", "follow_up_id": "0b800000-0000-4000-8000-000000000008"}')
+ON CONFLICT (id) DO NOTHING;
 
 -- Keep BIGSERIAL sequences ahead of explicitly seeded ids
 SELECT setval(pg_get_serial_sequence('message_events', 'id'),
@@ -514,4 +514,249 @@ INSERT INTO tasks (id, contact_id, deal_id, type, title, description, due_at, st
     ('4f000000-0000-4000-8000-000000000001', '1c000000-0000-4000-8000-000000000001', '3e000000-0000-4000-8000-000000000001', 'call', 'Follow up on fleet quote', 'Send revised pricing for 10 units', now() + interval '3 days', 'open', 'sales', 0),
     ('4f000000-0000-4000-8000-000000000002', '1c000000-0000-4000-8000-000000000002', '3e000000-0000-4000-8000-000000000002', 'whatsapp', 'Confirm test drive', 'Share available slots for Actros demo', now() + interval '1 day', 'open', 'sales', 0),
     ('4f000000-0000-4000-8000-000000000003', '1c000000-0000-4000-8000-000000000003', NULL, 'meeting', 'Annual contract review', 'Q1 2027 renewal discussion', now() - interval '2 days', 'done', 'sales', 0)
+ON CONFLICT (id) DO NOTHING;
+
+-- =============================================================================
+-- Studio & Cloud Platform Extensions
+-- =============================================================================
+
+-- Ensure tasks.created_at has a default
+ALTER TABLE tasks ALTER COLUMN created_at SET DEFAULT now();
+
+-- Extend conversations for multilingual AI sales agent & human takeover
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS ai_paused BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS detected_language VARCHAR(16) NOT NULL DEFAULT 'en';
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS active_strategy VARCHAR(80);
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS source_channel VARCHAR(32) NOT NULL DEFAULT 'whatsapp';
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS last_inbound_at TIMESTAMPTZ;
+
+-- Prevent duplicate transport group members under concurrency
+CREATE UNIQUE INDEX IF NOT EXISTS uq_tgm_phone ON transport_group_members(phone_whatsapp);
+
+-- Pitches & distributions (used by studio)
+CREATE TABLE IF NOT EXISTS pitches (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    vehicle_id      UUID REFERENCES vehicles(id) ON DELETE CASCADE,
+    channel         VARCHAR(32) NOT NULL CHECK (channel IN ('whatsapp', 'facebook', 'instagram', 'generic')),
+    title           TEXT NOT NULL,
+    body            TEXT NOT NULL,
+    images          JSONB NOT NULL DEFAULT '[]'::jsonb,
+    status          VARCHAR(32) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'pending', 'published', 'failed', 'sent')),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    published_at    TIMESTAMPTZ,
+    error           TEXT,
+    metadata        JSONB
+);
+CREATE INDEX IF NOT EXISTS idx_pitches_vehicle_id ON pitches(vehicle_id);
+CREATE INDEX IF NOT EXISTS idx_pitches_channel_status ON pitches(channel, status);
+
+CREATE TABLE IF NOT EXISTS distributions (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    pitch_id            UUID NOT NULL REFERENCES pitches(id) ON DELETE CASCADE,
+    channel             VARCHAR(32) NOT NULL,
+    target              TEXT NOT NULL,
+    status              VARCHAR(32) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'delivered', 'failed', 'draft-only')),
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    sent_at             TIMESTAMPTZ,
+    provider_message_id TEXT,
+    error               TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_distributions_pitch_id ON distributions(pitch_id);
+
+-- RBAC users
+CREATE TABLE IF NOT EXISTS users (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email           VARCHAR(255) UNIQUE NOT NULL,
+    name            VARCHAR(160) NOT NULL,
+    role            VARCHAR(32) NOT NULL DEFAULT 'sales_rep' CHECK (role IN ('admin', 'sales_manager', 'sales_rep', 'support_agent')),
+    password_hash   TEXT NOT NULL,
+    active          BOOLEAN NOT NULL DEFAULT true,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_login_at   TIMESTAMPTZ
+);
+
+-- Policy Box & Guardrails
+CREATE TABLE IF NOT EXISTS chat_policies (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name                VARCHAR(160) NOT NULL,
+    channel             VARCHAR(32) NOT NULL DEFAULT 'all',
+    language            VARCHAR(16) NOT NULL DEFAULT 'all',
+    brand_name          VARCHAR(160) NOT NULL DEFAULT 'Truck Dede',
+    system_instructions TEXT NOT NULL DEFAULT '',
+    tone                VARCHAR(80) NOT NULL DEFAULT 'helpful_professional',
+    max_discount_pct    NUMERIC(5,2) NOT NULL DEFAULT 5.00,
+    max_reply_chars     INTEGER NOT NULL DEFAULT 1200,
+    forbidden_terms     JSONB NOT NULL DEFAULT '[]'::jsonb,
+    escalation_keywords JSONB NOT NULL DEFAULT '[]'::jsonb,
+    tool_permissions    JSONB NOT NULL DEFAULT '{"search_vehicles": true, "get_vehicle_media": true, "create_or_update_deal": true, "schedule_followup": true, "create_support_ticket": true, "escalate_to_human": true}'::jsonb,
+    working_hours       JSONB NOT NULL DEFAULT '{"enabled": false, "start": "09:00", "end": "20:00", "timezone": "Asia/Kolkata", "after_hours_message": "Our team is offline right now. Leave your requirement and we will call you back soon!"}'::jsonb,
+    version             INTEGER NOT NULL DEFAULT 1,
+    status              VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'archived')),
+    is_active           BOOLEAN NOT NULL DEFAULT false,
+    updated_by          VARCHAR(160),
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    published_at        TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS policy_versions (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    policy_id   UUID NOT NULL REFERENCES chat_policies(id) ON DELETE CASCADE,
+    version     INTEGER NOT NULL,
+    snapshot    JSONB NOT NULL,
+    created_by  VARCHAR(160),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_policy_versions_policy_id ON policy_versions(policy_id);
+
+CREATE TABLE IF NOT EXISTS policy_audit_logs (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    conversation_id UUID,
+    policy_id       UUID,
+    channel         VARCHAR(32),
+    language        VARCHAR(16),
+    strategy        VARCHAR(80),
+    action          VARCHAR(32) NOT NULL CHECK (action IN ('allow', 'block', 'escalate', 'tool_call', 'publish', 'rollback')),
+    reason          TEXT,
+    triggered_rules JSONB NOT NULL DEFAULT '[]'::jsonb,
+    input_excerpt   TEXT,
+    output_excerpt  TEXT,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_policy_audit_created_at ON policy_audit_logs(created_at DESC);
+
+-- Multilingual sales playbooks
+CREATE TABLE IF NOT EXISTS sales_playbooks (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    language            VARCHAR(16) NOT NULL,
+    name                VARCHAR(160) NOT NULL,
+    currency            VARCHAR(8) NOT NULL DEFAULT 'INR',
+    greeting_style      TEXT NOT NULL,
+    strategy_prompt     TEXT NOT NULL,
+    objection_handlers  JSONB NOT NULL DEFAULT '{}'::jsonb,
+    closing_cta         TEXT NOT NULL,
+    active              BOOLEAN NOT NULL DEFAULT true,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (language, name)
+);
+
+-- Connected social accounts & synced rich media (images, videos, reels)
+CREATE TABLE IF NOT EXISTS social_accounts (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    platform        VARCHAR(20) NOT NULL CHECK (platform IN ('instagram', 'facebook', 'whatsapp')),
+    account_name    VARCHAR(160) NOT NULL,
+    external_id     VARCHAR(160) NOT NULL,
+    access_token    TEXT,
+    status          VARCHAR(20) NOT NULL DEFAULT 'connected' CHECK (status IN ('connected', 'disconnected', 'error')),
+    last_synced_at  TIMESTAMPTZ,
+    metadata        JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS social_media_assets (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    social_account_id UUID REFERENCES social_accounts(id) ON DELETE SET NULL,
+    vehicle_id        UUID REFERENCES vehicles(id) ON DELETE SET NULL,
+    platform          VARCHAR(20) NOT NULL CHECK (platform IN ('instagram', 'facebook', 'upload')),
+    external_media_id VARCHAR(160),
+    media_type        VARCHAR(20) NOT NULL CHECK (media_type IN ('image', 'video', 'reel', 'carousel', 'document')),
+    title             VARCHAR(255),
+    caption           TEXT,
+    source_url        TEXT,
+    mirrored_url      TEXT,
+    thumbnail_url     TEXT,
+    permalink         TEXT,
+    duration_sec      INTEGER,
+    size_bytes        BIGINT,
+    tags              JSONB NOT NULL DEFAULT '[]'::jsonb,
+    language          VARCHAR(16) NOT NULL DEFAULT 'all',
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (platform, external_media_id)
+);
+CREATE INDEX IF NOT EXISTS idx_social_media_vehicle ON social_media_assets(vehicle_id);
+CREATE INDEX IF NOT EXISTS idx_social_media_type ON social_media_assets(media_type);
+
+-- After-sales support tickets, messages & lifecycle events
+CREATE TABLE IF NOT EXISTS support_tickets (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ticket_number VARCHAR(32) UNIQUE NOT NULL,
+    contact_id    UUID REFERENCES contacts(id) ON DELETE SET NULL,
+    deal_id       UUID REFERENCES deals(id) ON DELETE SET NULL,
+    vehicle_id    UUID REFERENCES vehicles(id) ON DELETE SET NULL,
+    category      VARCHAR(32) NOT NULL DEFAULT 'general' CHECK (category IN ('delivery', 'warranty', 'documents', 'service', 'complaint', 'refund', 'general')),
+    priority      VARCHAR(20) NOT NULL DEFAULT 'normal' CHECK (priority IN ('low', 'normal', 'high', 'urgent')),
+    status        VARCHAR(32) NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'in_progress', 'waiting_customer', 'resolved', 'closed')),
+    subject       VARCHAR(255) NOT NULL,
+    description   TEXT,
+    assigned_to   VARCHAR(80) NOT NULL DEFAULT 'support',
+    sla_due_at    TIMESTAMPTZ,
+    resolved_at   TIMESTAMPTZ,
+    csat_score    INTEGER CHECK (csat_score IS NULL OR (csat_score >= 1 AND csat_score <= 5)),
+    csat_comment  TEXT,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_support_tickets_status ON support_tickets(status);
+CREATE INDEX IF NOT EXISTS idx_support_tickets_contact ON support_tickets(contact_id);
+
+CREATE TABLE IF NOT EXISTS ticket_messages (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ticket_id   UUID NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+    sender_type VARCHAR(20) NOT NULL CHECK (sender_type IN ('customer', 'agent', 'system', 'ai')),
+    sender_name VARCHAR(160) NOT NULL DEFAULT 'support',
+    body        TEXT NOT NULL,
+    is_internal BOOLEAN NOT NULL DEFAULT false,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ticket_messages_ticket_id ON ticket_messages(ticket_id);
+
+CREATE TABLE IF NOT EXISTS after_sales_events (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    deal_id      UUID REFERENCES deals(id) ON DELETE CASCADE,
+    contact_id   UUID REFERENCES contacts(id) ON DELETE SET NULL,
+    milestone    VARCHAR(64) NOT NULL,
+    status       VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'completed', 'overdue')),
+    notes        TEXT,
+    due_at       TIMESTAMPTZ,
+    completed_at TIMESTAMPTZ,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Webhook deduplication
+CREATE TABLE IF NOT EXISTS webhook_events (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    provider          VARCHAR(32) NOT NULL,
+    provider_event_id VARCHAR(191) NOT NULL,
+    received_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (provider, provider_event_id)
+);
+
+-- Seed default sales playbooks (English, Hindi, Hinglish)
+INSERT INTO sales_playbooks (id, language, name, currency, greeting_style, strategy_prompt, objection_handlers, closing_cta, active) VALUES
+    ('5a000000-0000-4000-8000-000000000001', 'en', 'Consultative Commercial Fleet (English)', 'INR',
+     'Warm, concise, professional greeting focused on understanding payload, route, and budget.',
+     'Lead with verified truck specs, condition, inspection status, and transparent pricing. Offer matching photos or walkaround reels early. Qualify budget, city, and timeline before quoting.',
+     '{"price": "Highlight verified condition, fuel efficiency, and EMI/financing options without exceeding the approved discount cap.", "trust": "Offer a live video walkaround reel and yard inspection booking.", "delivery": "Explain RC/insurance transfer and transport timeline clearly."}'::jsonb,
+     'Would you like me to share the walkaround reel or book a quick call with our sales manager?', true),
+    ('5a000000-0000-4000-8000-000000000002', 'hi', 'Bharosa-First Sales (Hindi)', 'INR',
+     'Namaste ji! Warm respectful Hindi greeting offering full help with truck photos, reels, and prices.',
+     'Reply naturally in clear Hindi (Devanagari). Build trust first, share vehicle model/year/price/city clearly, and offer walkaround videos/reels to verify condition. Ask budget and city politely.',
+     '{"price": "Sirf approved discount limit ke andar hi offer karein; financing aur EMI option batayein.", "trust": "Asli photos aur Instagram Reel / video walkaround bhejne ka offer dein.", "delivery": "RC transfer, insurance aur delivery process saaf-saaf samjhayein."}'::jsonb,
+     'Kya main aapko is truck ka video/reel bheju ya hamare sales expert se call fix kar du?', true),
+    ('5a000000-0000-4000-8000-000000000003', 'hi-en', 'Friendly Hinglish Closer', 'INR',
+     'Namaste sir! Friendly conversational Hinglish greeting — fast, helpful, and straight to the point.',
+     'Reply in natural Hinglish (Roman Hindi + English terms like price, mileage, EMI, RC, video reel). Keep WhatsApp messages short and punchy. Share matching photos/reels, qualify budget + location + usage, and nudge toward inspection or callback.',
+     '{"price": "Value, low maintenance, aur EMI option highlight karo; max discount cap kabhi cross mat karo.", "trust": "Direct yard reel/video bhejo aur physical inspection offer karo.", "delivery": "Fast RC transfer aur pan-India delivery support explain karo."}'::jsonb,
+     'Boliyega sir — iska walkaround reel bheju ya sales team se callback arrange karoon?', true)
+ON CONFLICT (id) DO NOTHING;
+
+-- Seed default published policy
+INSERT INTO chat_policies (id, name, channel, language, brand_name, system_instructions, tone, max_discount_pct, max_reply_chars, forbidden_terms, escalation_keywords, version, status, is_active, updated_by, published_at) VALUES
+    ('6a000000-0000-4000-8000-000000000001', 'Default Global Sales Policy', 'all', 'all', 'Truck Dede',
+     'You are the official Truck Dede AI Sales & After-Sales Assistant. Always be honest, concise, and helpful on WhatsApp and social DMs. Quote ONLY verified prices from the database tool. Offer vehicle photos, videos, or social media Reels whenever relevant. Never fabricate financing approval, warranty promises, or unapproved discounts.',
+     'helpful_professional', 5.00, 1200,
+     '["guaranteed approval", "100% free", "zero risk", "secret deal"]'::jsonb,
+     '["refund", "court", "legal", "fraud", "scam", "police", "consumer forum", "complaint", "talk to human", "manager"]'::jsonb,
+     1, 'published', true, 'system', now())
 ON CONFLICT (id) DO NOTHING;
