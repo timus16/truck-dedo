@@ -62,6 +62,15 @@ class Settings(BaseSettings):
     support_sla_hours: int = 24
     rep_notify_phone: str = ""
 
+    # Free Open-Source CRM / Gateway Bridges (Chatwoot & Evolution API)
+    chatwoot_base_url: str = ""
+    chatwoot_api_token: str = ""
+    chatwoot_account_id: str = "1"
+    chatwoot_webhook_secret: str = ""
+    evolution_base_url: str = ""
+    evolution_api_key: str = ""
+    evolution_instance: str = "truckdedo"
+
     # Internal services (legacy microservice mode)
     rasa_url: str = "http://rasa:5005"
     image_service_url: str = "http://image-service:8001"

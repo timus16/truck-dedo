@@ -106,6 +106,7 @@ from app.schemas import (
     SendRequest,
     SendResponse,
 )
+from app.social.chatwoot import router as chatwoot_router
 from app.social.routes import router as social_router
 from app.social.webhooks import router as webhooks_router
 from app.support.routes import router as support_router
@@ -717,6 +718,7 @@ def create_app() -> FastAPI:
     app.include_router(mcp_router)
     app.include_router(policy_router)
     app.include_router(social_router)
+    app.include_router(chatwoot_router)
     app.include_router(webhooks_router)
     app.include_router(support_router)
 
