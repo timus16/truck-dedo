@@ -133,7 +133,10 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         try:
+            from truckde_shared.models import create_all
+
             engine = get_engine()
+            create_all(engine)
             with session_factory(engine)() as session:
                 seed_defaults(session, brand_name=get_settings().brand_name)
                 bootstrap_admin_user(session)
