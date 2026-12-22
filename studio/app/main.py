@@ -65,6 +65,7 @@ from app.deps import (
     get_session,
     get_storage,
 )
+from app.mcp.gateway import router as mcp_router
 from app.models import (
     ChatPolicy,
     PolicyAuditLog,
@@ -713,6 +714,7 @@ def create_app() -> FastAPI:
     # Routers: Auth, Policy Box, Social, Webhooks, CRM, After-Sales
     # ------------------------------------------------------------------
     app.include_router(auth_router)
+    app.include_router(mcp_router)
     app.include_router(policy_router)
     app.include_router(social_router)
     app.include_router(webhooks_router)
