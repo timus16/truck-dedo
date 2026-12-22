@@ -83,13 +83,13 @@ class Settings(BaseSettings):
     llm_backend: str = "auto"  # auto | remote | vllm | stub
     llm_base_url: str = "https://integrate.api.nvidia.com/v1"
     llm_api_key: str = ""
-    llm_model: str = "meta/llama-3.3-70b-instruct"
+    llm_model: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
     # Local vLLM (GPU container) - opt-in only, used when LLM_BACKEND=vllm.
     vllm_base_url: str = "http://vllm:8000/v1"
     vllm_model: str = "nvidia/Nemotron-4-3B-Instruct"
 
     # Embeddings (NVIDIA NIM compatible /v1/embeddings or keyword fallback)
-    embedding_model: str = "nvidia/nv-embedqa-e5-v5"
+    embedding_model: str = "nvidia/nemotron-3.5-embed-8b"
     embeddings_url: str = "https://integrate.api.nvidia.com/v1"
     embeddings_api_key: str = ""
     embedding_backend: str = "auto"  # auto | remote | local | keyword

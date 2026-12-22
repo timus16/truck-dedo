@@ -299,7 +299,7 @@ services:
       - key: LLM_BASE_URL
         value: https://integrate.api.nvidia.com/v1
       - key: LLM_MODEL
-        value: meta/llama-3.3-70b-instruct
+        value: nvidia/nemotron-3.5-lightning-30b-a3b
       - key: LLM_API_KEY
         sync: false
       - key: WHATSAPP_TOKEN

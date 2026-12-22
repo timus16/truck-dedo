@@ -16,7 +16,7 @@ def test_defaults():
     assert s.whatsapp_gateway_url == "http://whatsapp-gateway:8003"
     assert s.llm_backend == "auto"
     assert s.vllm_model == "nvidia/Nemotron-4-3B-Instruct"
-    assert s.embedding_model == "nvidia/nv-embedqa-e5-v5"
+    assert s.embedding_model == "nvidia/nemotron-3.5-embed-8b"
     assert s.faiss_index_path == "data/faiss"
     assert s.rag_backend == "faiss"
     assert s.posthog_host == "https://us.i.posthog.com"

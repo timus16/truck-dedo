@@ -256,8 +256,11 @@ def _tool_get_vehicle_media(
             }
         )
 
-    # 2. Vehicle catalog photos fallback
-    if len(attachments) < 3 and media_type in ("all", "image"):
+    # 2. Vehicle catalog photos & uploaded videos fallback
+    if len(attachments) < 3:
+        from truckde_shared.config import get_settings
+
+        base_url = get_settings().studio_base_url.rstrip("/")
         vstmt = select(Vehicle).options(selectinload(Vehicle.photos))
         if vid is not None:
             vstmt = vstmt.where(Vehicle.id == vid)
@@ -268,15 +271,25 @@ def _tool_get_vehicle_media(
             )
         v = session.scalars(vstmt.limit(1)).first()
         if v and v.photos:
-            for p in v.photos[: max(1, 3 - len(attachments))]:
+            for p in v.photos:
+                if len(attachments) >= 3:
+                    break
+                raw_url = p.url or ""
+                is_vid = raw_url.lower().endswith((".mp4", ".mov", ".webm"))
+                inferred_type = "video" if is_vid else "image"
+                if media_type in ("image", "video") and inferred_type != media_type:
+                    continue
+                if media_type == "reel" and not is_vid:
+                    continue
+                abs_url = f"{base_url}{raw_url}" if raw_url.startswith("/") and base_url else raw_url
                 attachments.append(
                     {
                         "id": str(p.id),
-                        "media_type": "image",
+                        "media_type": inferred_type,
                         "platform": "upload",
                         "title": p.caption or f"{v.year} {v.make} {v.model}",
-                        "url": p.url,
-                        "thumbnail_url": p.url,
+                        "url": abs_url,
+                        "thumbnail_url": abs_url if not is_vid else None,
                         "permalink": None,
                         "size_bytes": None,
                     }
