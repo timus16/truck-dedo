@@ -138,24 +138,18 @@ jobs:
     needs: [lint, test, docker-build]
     if: github.ref == 'refs/heads/main'
     steps:
-      - name: Deploy via Render hook
-        if: secrets.RENDER_DEPLOY_HOOK_URL != ''
+      - name: Deploy (Render hook or Fly.io)
         env:
           RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
-        run: curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
-
-      - name: Deploy via Fly.io
-        if: secrets.RENDER_DEPLOY_HOOK_URL == '' && secrets.FLY_API_TOKEN != ''
-        env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
-          curl -fsSL https://fly.io/install.sh | sh
-          export FLYCTL_INSTALL="$HOME/.fly"
-          export PATH="$FLYCTL_INSTALL/bin:$PATH"
-          flyctl deploy
-
-      - name: No deploy secret configured
-        if: secrets.RENDER_DEPLOY_HOOK_URL == '' && secrets.FLY_API_TOKEN == ''
-        run: |
-          echo "No deploy secret configured; skipping (set RENDER_DEPLOY_HOOK_URL or FLY_API_TOKEN in repo secrets)"
-          exit 0
+          if [ -n "$RENDER_DEPLOY_HOOK_URL" ]; then
+            curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
+          elif [ -n "$FLY_API_TOKEN" ]; then
+            curl -fsSL https://fly.io/install.sh | sh
+            export FLYCTL_INSTALL="$HOME/.fly"
+            export PATH="$FLYCTL_INSTALL/bin:$PATH"
+            flyctl deploy
+          else
+            echo "No deploy secret configured; skipping (set RENDER_DEPLOY_HOOK_URL or FLY_API_TOKEN in repo secrets)"
+          fi
