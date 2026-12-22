@@ -27,6 +27,12 @@ Connect any MCP-compatible client (Claude, Cursor, Antigravity, or custom agent)
     },
     "meta_devtools": {
       "url": "https://mcp.facebook.com/devtools"
+    },
+    "render": {
+      "url": "https://mcp.render.com/mcp",
+      "headers": {
+        "Authorization": "Bearer <RENDER_API_KEY>"
+      }
     }
   }
 }
