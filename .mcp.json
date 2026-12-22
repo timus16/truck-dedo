@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "truck-dedo": {
+      "type": "http",
+      "url": "http://localhost:8005/mcp",
+      "headers": {
+        "X-MCP-Token": "${INTERNAL_API_TOKEN}"
+      }
+    },
+    "whatsapp_business_tools": {
+      "type": "http",
+      "url": "https://mcp.facebook.com/whatsapp_business_tools"
+    },
+    "meta_devtools": {
+      "type": "http",
+      "url": "https://mcp.facebook.com/devtools"
+    }
+  }
+}

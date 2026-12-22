@@ -21,10 +21,19 @@ Connect any MCP-compatible client (Claude, Cursor, Antigravity, or custom agent)
       "headers": {
         "Authorization": "Bearer <INTERNAL_API_TOKEN_OR_USER_JWT>"
       }
+    },
+    "whatsapp_business_tools": {
+      "url": "https://mcp.facebook.com/whatsapp_business_tools"
+    },
+    "meta_devtools": {
+      "url": "https://mcp.facebook.com/devtools"
     }
   }
 }
 ```
+
+- **Truck Dede MCP (`POST /mcp`):** Runtime chat history, NVIDIA NIM live replies, Policy Box, synced IG/FB Reels, CRM & after-sales tickets.
+- **Meta `whatsapp_business_tools` & `meta_devtools`:** Meta OAuth control plane for WABA setup, phone registration, template approval, and webhook configuration. See [docs/08-meta-mcp-and-crm-integration-plan.md](docs/08-meta-mcp-and-crm-integration-plan.md).
 
 - **Protocol:** MCP JSON-RPC 2.0 over HTTP (`POST /mcp`)
 - **REST Mirror:** `GET /mcp/tools` and `POST /mcp/tools/{tool_name}`
